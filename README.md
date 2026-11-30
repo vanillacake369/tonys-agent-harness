@@ -67,7 +67,7 @@ macOS/Linux의 amd64와 arm64를 지원합니다. [Releases](https://github.com/
 GitHub CLI(`gh`)가 필요합니다.
 
 ```sh
-tag=v0.0.2
+tag=v0.0.3
 gh release download "$tag" --repo vanillacake369/tonys-agent-harness --pattern install.sh &&
   sh install.sh --version "$tag"
 export PATH="$HOME/.local/bin:$PATH"
@@ -78,7 +78,7 @@ harness --version
 `~/.local/bin`에 `harness`를 설치합니다. `--bin-dir DIR`로 경로를 바꿀 수 있습니다.
 checkout에서 `just install`을 실행하면 현재 checkout을 빌드해 설치합니다.
 최신 GitHub Release를 설치하려면 `just install-release`, 특정 버전은
-`just install v0.0.2`를 실행하세요. 설치 경로를 바꾸려면 `just install --bin-dir DIR`을
+`just install v0.0.3`를 실행하세요. 설치 경로를 바꾸려면 `just install --bin-dir DIR`을
 사용할 수 있습니다.
 
 셸 자동완성은 `harness completion`으로 설치합니다. 기본값은 `$SHELL`이며,
@@ -314,8 +314,8 @@ _(이미 게시된 태그와 빌드 산출물은 덮어쓰지 않으며, 수정 
 
 ```sh
 just verify
-git tag -a v0.0.2 -m "v0.0.2"
-git push origin main v0.0.2
+git tag -a v0.0.3 -m "v0.0.3"
+git push origin main v0.0.3
 ```
 
 ## License
