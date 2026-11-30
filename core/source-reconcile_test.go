@@ -31,6 +31,23 @@ func TestSourcePinAndCollision(t *testing.T) {
 	}
 }
 
+func TestSourceGitAddsGitHubCredentialFallbackWithoutGlobalSetup(t *testing.T) {
+	bin := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 0\n"), 0700))
+	t.Setenv("PATH", bin)
+	options := sourceGitOptions()
+	if !slices.Contains(options, "credential.helper=!gh auth git-credential") {
+		t.Fatal("gh credential fallback was not configured for Git")
+	}
+
+	empty := t.TempDir()
+	t.Setenv("PATH", empty)
+	options = sourceGitOptions()
+	if slices.Contains(options, "credential.helper=!gh auth git-credential") {
+		t.Fatal("GitHub fallback requires gh on PATH")
+	}
+}
+
 func TestSourceCacheOfflineAndTamper(t *testing.T) {
 	c := fixtureConfig(t)
 	var s = source{URL: "https://github.com/example/fixture", ID: "fixture", Path: "skills/fixture",
@@ -108,9 +125,22 @@ func TestSourceCollectionProjectsEachSkillAndRejectsCollision(t *testing.T) {
 		t.Fatal("collision accepted")
 	}
 	delete(s.Phases, "first")
-	err = sourceProject(c, root, "fixture", s)
-	if err == nil || !strings.Contains(err.Error(), "requires an import phase") {
-		t.Fatalf("missing import phase accepted: %v", err)
+	legacyRoot := filepath.Join(c.state, "legacy-candidate")
+	must(t, os.MkdirAll(filepath.Join(legacyRoot, "skill"), 0700))
+	must(t, sourceProject(c, legacyRoot, "fixture", s))
+	for _, id := range []string{"first", "skl-post-second-fixture"} {
+		if !exists(filepath.Join(legacyRoot, "skill", id, "SKILL.md")) {
+			t.Fatalf("missing imported skill %s", id)
+		}
+	}
+	legacyDoc, err := readRegular(filepath.Join(legacyRoot, "skill", "first", "SKILL.md"))
+	must(t, err)
+	if !strings.Contains(string(legacyDoc), "name: first") {
+		t.Fatalf("legacy skill name changed: %q", legacyDoc)
+	}
+	err = sourceProject(c, legacyRoot, "fixture", s)
+	if err == nil || !strings.Contains(err.Error(), "collision") {
+		t.Fatalf("legacy skill collision accepted: %v", err)
 	}
 }
 

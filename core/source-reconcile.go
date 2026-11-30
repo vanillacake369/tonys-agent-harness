@@ -107,16 +107,23 @@ func (s source) archivePaths() []string {
 }
 
 /*
-Git 인증은 사용자 credential helper에 위임한다. 대화형 인증이나
-원격 오류 출력은 허용하지 않는다. 회사 인증은 gh auth setup-git으로 설정한다.
+기존 Git credential helper를 먼저 사용하고, gh가 있으면 GitHub 인증 fallback으로 붙인다.
+사용자 전역 Git 설정을 바꾸지 않으며 대화형 인증과 원격 오류 출력은 허용하지 않는다.
 */
-func sourceGit(args ...string) ([]byte, error) {
+func sourceGitOptions() []string {
 	var options = []string{"-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
 		"-c", "protocol.file.allow=never", "-c", "protocol.ext.allow=never",
 		"-c", "core.hooksPath=/dev/null", "-c", "credential.interactive=false"}
+	if _, err := exec.LookPath("gh"); err == nil {
+		options = append(options, "-c", "credential.helper=!gh auth git-credential")
+	}
+	return options
+}
+
+func sourceGit(args ...string) ([]byte, error) {
 	var ctx, cancel = context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	var cmd = exec.CommandContext(ctx, "git", append(options, args...)...)
+	var cmd = exec.CommandContext(ctx, "git", append(sourceGitOptions(), args...)...)
 	cmd.Env = append(sourceGitEnv(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=Never", "GIT_NO_REPLACE_OBJECTS=1")
 	var pipe, err = cmd.StdoutPipe()
 	if err != nil {
@@ -133,7 +140,7 @@ func sourceGit(args ...string) ([]byte, error) {
 	}
 	err = cmd.Wait()
 	if err != nil {
-		return nil, errors.New("Git source access failed; check gh auth status / gh auth setup-git and SSO")
+		return nil, errors.New("Git source access failed; check gh auth status, Git credentials, and SSO")
 	}
 	return out, nil
 }
@@ -295,11 +302,14 @@ func sourceProject(c config, root, name string, s source) (resultErr error) {
 }
 
 func (s source) importTarget(root, sourceName, original string) (string, error) {
-	phase := s.Phases[original]
-	if phase != "pre" && phase != "mid" && phase != "post" {
-		return "", fmt.Errorf("source %s skill %s requires an import phase (pre, mid, post)", sourceName, original)
+	// 미지정 phase는 기존 Runtime의 호출 이름을 보존한다.
+	id := original
+	if phase, configured := s.Phases[original]; configured {
+		if phase != "pre" && phase != "mid" && phase != "post" {
+			return "", fmt.Errorf("invalid import phase for source %s skill %s", sourceName, original)
+		}
+		id = "skl-" + phase + "-" + original + "-" + sourceName
 	}
-	id := "skl-" + phase + "-" + original + "-" + sourceName
 	if !idValid(id) {
 		return "", fmt.Errorf("invalid imported skill ID: %s", id)
 	}
