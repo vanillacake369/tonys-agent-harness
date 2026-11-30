@@ -36,6 +36,4 @@ Do not weaken security validation or tests to make a build pass.
 
 ## Development worktrees
 
-- Use `just worktree NAME` to create a Git worktree beside the primary Harness checkout.
-  The tool starts branch `codex/NAME` at local `main` and prints the path. Run it only when worktree creation is in scope.
 - A task already using a linked worktree continues there unless the user asks for a new one.

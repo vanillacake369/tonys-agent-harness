@@ -276,9 +276,6 @@ harness provider disconnect codex
 
 ## Development
 
-`just worktree NAME`은 기본 체크아웃과 같은 부모 아래에 작업 트리를 만들고 경로를 출력합니다.
-로컬 `main`에서 `codex/NAME` 브랜치를 시작합니다.
-
 전체 공개 의존성 검증, 테스트, 빌드를 한 번에 실행합니다.
 
 ```sh
