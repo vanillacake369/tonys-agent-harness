@@ -68,15 +68,15 @@ func TestRuntimeGraphCLI(t *testing.T) {
 	}
 
 	t.Run("local declarations", func(t *testing.T) {
-		// GIVEN a bound workspace with a local declaration and no active runtime.
+		// 로컬 선언이 있고 활성 런타임은 없는 바인딩된 작업 공간을 준비한다.
 		c := configure(t)
 		must(t, bindState(c))
 		fixtureTree(t, c.workspace)
 
-		// WHEN the local graph is requested.
+		// 로컬 그래프를 요청한다.
 		out, err := run("config", "graph", "--format", "json")
 
-		// THEN only the local declaration is returned.
+		// 로컬 선언만 반환한다.
 		if err != nil {
 			t.Fatalf("local graph: %v\n%s", err, out)
 		}
@@ -88,13 +88,13 @@ func TestRuntimeGraphCLI(t *testing.T) {
 	})
 
 	t.Run("no active runtime", func(t *testing.T) {
-		// GIVEN a fresh state directory without an active runtime.
+		// 활성 런타임이 없는 새 상태 디렉터리를 준비한다.
 		c := configure(t)
 
-		// WHEN the active graph is requested.
+		// 활성 그래프를 요청한다.
 		out, err := run("graph", "--format", "json")
 
-		// THEN the command reports the missing runtime and leaves state untouched.
+		// 런타임이 없음을 보고하고 상태를 보존한다.
 		if err == nil || !strings.Contains(string(out), "no active runtime") {
 			t.Fatalf("expected no active runtime: %v\n%s", err, out)
 		}
@@ -104,7 +104,7 @@ func TestRuntimeGraphCLI(t *testing.T) {
 	})
 
 	t.Run("reads without a key while another operation holds the lock", func(t *testing.T) {
-		// GIVEN an active generation with an external skill and an in-progress operation.
+		// 외부 스킬을 포함한 활성 세대와 진행 중인 작업을 준비한다.
 		c := configure(t)
 		must(t, privateDir(c.runtime))
 		root := c.workspace
@@ -124,12 +124,12 @@ func TestRuntimeGraphCLI(t *testing.T) {
 		stage := filepath.Join(c.state, "stage-marker")
 		put(t, stage, "in-progress fixture")
 
-		// WHEN the runtime graph is queried for consumers of the external skill.
+		// 런타임 그래프에서 외부 스킬을 참조하는 항목을 조회한다.
 		out, err := run(
 			"graph", "skill/imported", "--format", "json", "--reverse", "--relation", "hints", "--depth", "1",
 		)
 
-		// THEN the graph keeps the external origin and edge direction, and leaves state untouched.
+		// 그래프에 외부 출처와 관계 방향을 유지하고 상태를 보존한다.
 		if err != nil {
 			t.Fatalf("runtime graph: %v\n%s", err, out)
 		}
@@ -168,16 +168,16 @@ func TestRuntimeGraphCLI(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// GIVEN an active generation with an incompatible graph.
+			// 호환되지 않는 그래프를 가진 활성 세대를 준비한다.
 			c := configure(t)
 			generation := filepath.Join(c.runtime, "generation-fixture")
 			put(t, filepath.Join(generation, ".capability-graph.json"), tc.manifest)
 			must(t, os.Symlink(generation, filepath.Join(c.runtime, "skills")))
 
-			// WHEN the active graph is requested.
+			// 활성 그래프를 요청한다.
 			out, err := run("graph", "--format", "json")
 
-			// THEN the command rejects the graph with the expected diagnostic.
+			// 그래프를 거부하며 예상한 진단을 표시한다.
 			if err == nil || !strings.Contains(string(out), tc.want) {
 				t.Fatalf("expected %q: %v\n%s", tc.want, err, out)
 			}

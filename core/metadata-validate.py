@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trusted static YAML and v2.1 catalog validation; never execute bundle code."""
+"""신뢰하는 정적 검증기로 YAML과 v2.1 카탈로그를 검사하며 번들 코드는 실행하지 않는다."""
 import json
 import re
 import sys
@@ -111,7 +111,7 @@ def runtime_display(root):
             text = path.read_bytes().decode("utf-8") if path.exists() else ""
             data = yaml_read(text) if text.strip() else {}
         except (ValueError, yaml.YAMLError):
-            # Leave unsupported vendor YAML intact.
+            # 지원하지 않는 공급업체 YAML은 원문을 보존한다.
             continue
         interface = data.get("interface", {}) if isinstance(data, dict) else None
         if not isinstance(interface, dict):

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate a declarative, human-guided DAG. Never executes its nodes.
+# 사용자가 진행하는 선언형 DAG의 구조를 검증하며 노드는 실행하지 않는다.
 set -euo pipefail
 
 manifest=${1:?usage: validate-dag-contract.sh DAG_YAML SCHEMA_JSON}
@@ -30,7 +30,7 @@ def fail(reason):
 
 
 def check(value, rule, location="dag"):
-    # The checked-in schema intentionally uses this small JSON Schema subset.
+    # 저장소의 스키마는 이 제한된 JSON Schema 문법만 사용하도록 설계했다.
     supported = {"$schema", "title", "type", "const", "enum", "pattern",
                  "minLength", "minItems", "uniqueItems", "required",
                  "additionalProperties", "properties", "items"}

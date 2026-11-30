@@ -1,4 +1,4 @@
-"""Focused synthetic checks for the Nix complexity reporter."""
+"""합성 데이터를 사용해 Nix 복잡도 도구의 핵심 동작을 검증한다."""
 
 import importlib.util
 import json

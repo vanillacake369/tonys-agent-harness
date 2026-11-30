@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare routing descriptions with synthetic requests in isolated Codex sessions."""
+"""격리된 Codex 세션에서 합성 요청을 사용해 라우팅 설명을 비교한다."""
 
 import argparse
 import json

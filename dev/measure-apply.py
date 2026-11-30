@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare apply and dry-run latency with BEFORE and AFTER Harness binaries."""
+"""변경 전후 Harness 바이너리로 적용과 미리보기 지연 시간을 비교한다."""
 
 import argparse
 from collections import Counter

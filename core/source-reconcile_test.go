@@ -81,7 +81,7 @@ func TestSourceCollectionProjectsEachSkillAndRejectsCollision(t *testing.T) {
 	tree := filepath.Join(c.state, "collection")
 	put(t, filepath.Join(tree, "README.md"), "index")
 	put(t, filepath.Join(tree, "first", "SKILL.md"),
-		"---\nname: 'first' # keep\ndescription: fixture\n---\nname: first\n")
+		"---\nname: 'first' # 주석 유지\ndescription: fixture\n---\nname: first\n")
 	put(t, filepath.Join(tree, "second", "SKILL.md"), "---\nname: second\ndescription: fixture\n---\nbody\n")
 	must(t, sourceCacheSave(c, s, tree))
 	root := filepath.Join(c.state, "candidate")
@@ -96,12 +96,12 @@ func TestSourceCollectionProjectsEachSkillAndRejectsCollision(t *testing.T) {
 	}
 	doc, err := readRegular(filepath.Join(root, "skill", "skl-pre-first-fixture", "SKILL.md"))
 	must(t, err)
-	if string(doc) != "---\nname: skl-pre-first-fixture # keep\ndescription: fixture\n---\nname: first\n" {
+	if string(doc) != "---\nname: skl-pre-first-fixture # 주석 유지\ndescription: fixture\n---\nname: first\n" {
 		t.Fatalf("unrelated skill content changed: %q", doc)
 	}
 	raw, err := readRegular(filepath.Join(sourceCachePath(c, s), "skill", "first", "SKILL.md"))
 	must(t, err)
-	if !strings.Contains(string(raw), "name: 'first' # keep") {
+	if !strings.Contains(string(raw), "name: 'first' # 주석 유지") {
 		t.Fatal("import mutated the source cache")
 	}
 	if sourceProject(c, root, "fixture", s) == nil {
@@ -183,7 +183,7 @@ func TestSourceCachePruneRejectsUnexpectedEntry(t *testing.T) {
 }
 
 func TestReviewedSourceDigestControlsOfflineResolution(t *testing.T) {
-	// GIVEN a cached source tree and its reviewed digest.
+	// 캐시된 소스 트리와 검토한 해시를 준비한다.
 	c := fixtureConfig(t)
 	const entry = `{"url":"https://github.com/example/fixture","id":"fixture","path":"skills/fixture",` +
 		`"rev":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`
@@ -202,14 +202,14 @@ func TestReviewedSourceDigestControlsOfflineResolution(t *testing.T) {
 		return pinned
 	}
 	t.Run("matching digest", func(t *testing.T) {
-		// GIVEN the pin matches the cached content.
+		// 고정 값이 캐시 내용과 일치하도록 준비한다.
 		pin := reviewed(t, content)
 		target := filepath.Join(c.state, "offline")
 
-		// WHEN the source is resolved offline.
+		// 오프라인에서 소스를 확인한다.
 		err := sourceResolve(c, pin, target)
 
-		// THEN the exact cached skill is returned.
+		// 캐시와 동일한 스킬을 반환한다.
 		must(t, err)
 		skill, err := readRegular(filepath.Join(target, "SKILL.md"))
 		must(t, err)
@@ -219,14 +219,14 @@ func TestReviewedSourceDigestControlsOfflineResolution(t *testing.T) {
 	})
 
 	t.Run("different digest", func(t *testing.T) {
-		// GIVEN the reviewed pin describes different content.
+		// 검토한 고정 값이 다른 내용을 가리키도록 준비한다.
 		pin := reviewed(t, strings.Repeat("b", 64))
 		target := filepath.Join(c.state, "unapproved")
 
-		// WHEN the source is resolved from its cache.
+		// 캐시에서 소스를 확인한다.
 		err := sourceResolve(c, pin, target)
 
-		// THEN the mismatch is rejected before any skill is projected.
+		// 스킬을 후보에 반영하기 전에 불일치를 거부한다.
 		if err == nil || !strings.Contains(err.Error(), "differs from the reviewed digest") || exists(target) {
 			t.Fatalf("mismatched source was not rejected cleanly: %v", err)
 		}
@@ -236,7 +236,7 @@ func TestReviewedSourceDigestControlsOfflineResolution(t *testing.T) {
 func TestVaultSkillKeepsLocalOriginIntegration(t *testing.T) {
 	integrationOnly(t)
 
-	// GIVEN a vault skill has a standalone provenance file.
+	// 별도 출처 파일이 있는 Vault 스킬을 준비한다.
 	c := fixtureConfig(t)
 	fixtureTree(t, c.workspace)
 	dir := filepath.Join(c.workspace, "skill/local")
@@ -246,10 +246,10 @@ func TestVaultSkillKeepsLocalOriginIntegration(t *testing.T) {
 	put(t, filepath.Join(dir, "source-provenance.json"),
 		`{"source":"fixture","revision":"old","path":"skill/local","content_sha256":"fixture"}`)
 
-	// WHEN the vault tree is validated.
+	// Vault 트리를 검증한다.
 	nodes, err := validate(c, c.workspace)
 
-	// THEN source identity comes from the validated origin.
+	// 검증된 출처에서 소스 식별 정보를 가져온다.
 	must(t, err)
 	if nodes["local"].Origin != "private" || nodes["local"].Provenance != nil {
 		t.Fatal("a workspace file changed the validated source identity")

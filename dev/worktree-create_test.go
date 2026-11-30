@@ -9,7 +9,7 @@ import (
 )
 
 func TestWorktreeCreate(t *testing.T) {
-	// GIVEN a primary checkout with a local main branch.
+	// 로컬 main 브랜치가 있는 기본 체크아웃을 준비한다.
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	must(t, err)
 	parent := filepath.Join(root, "project")
@@ -42,14 +42,14 @@ func TestWorktreeCreate(t *testing.T) {
 	}
 
 	t.Run("from a primary checkout", func(t *testing.T) {
-		// GIVEN a tracked file has an uncommitted edit in the primary checkout.
+		// 기본 체크아웃의 추적 파일에 커밋하지 않은 수정 내용을 준비한다.
 		must(t, os.WriteFile(file, []byte("working edit\n"), 0600))
 		want := filepath.Join(parent, "first")
 
-		// WHEN a sibling worktree is created.
+		// 같은 부모 아래에 작업 트리를 만든다.
 		got, err := create(script, "first")
 
-		// THEN the new branch starts at main and the primary edit is preserved.
+		// 새 브랜치는 main에서 시작하고 기본 체크아웃의 수정 내용을 보존한다.
 		must(t, err)
 		if got != want {
 			t.Fatalf("returned %q, want %q", got, want)
@@ -65,15 +65,15 @@ func TestWorktreeCreate(t *testing.T) {
 	})
 
 	t.Run("from a linked worktree", func(t *testing.T) {
-		// GIVEN an existing linked worktree.
+		// 이미 연결된 작업 트리를 준비한다.
 		linked := filepath.Join(parent, "origin")
 		git(t, main, "worktree", "add", "-b", "codex/origin", linked, "main")
 		want := filepath.Join(parent, "second")
 
-		// WHEN the tool runs from the linked worktree.
+		// 연결된 작업 트리에서 도구를 실행한다.
 		got, err := create(filepath.Join(linked, "dev", "worktree-create.sh"), "second")
 
-		// THEN it places the new worktree beside the primary checkout.
+		// 기본 체크아웃과 같은 부모 아래에 새 작업 트리를 만든다.
 		must(t, err)
 		if got != want {
 			t.Fatalf("returned %q, want %q", got, want)
@@ -108,16 +108,16 @@ func TestWorktreeCreate(t *testing.T) {
 		},
 	} {
 		t.Run(tc.caseName, func(t *testing.T) {
-			// GIVEN this case's path or branch condition.
+			// 이 사례에 필요한 경로 또는 브랜치 조건을 준비한다.
 			target := filepath.Join(parent, tc.name)
 			if tc.prepare != nil {
 				tc.prepare(t, target)
 			}
 
-			// WHEN worktree creation is attempted.
+			// 작업 트리 생성을 시도한다.
 			_, err := create(script, tc.name)
 
-			// THEN creation fails and the destination's existence is preserved.
+			// 생성이 실패하며 대상 경로는 검사 전 상태를 유지한다.
 			if err == nil {
 				t.Fatalf("worktree %q unexpectedly created", tc.name)
 			}

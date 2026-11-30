@@ -49,7 +49,7 @@
       pkgs.buildGoModule {
         pname = "tonys-agent-harness";
         version = nixpkgs.lib.removeSuffix "\n" (builtins.readFile ./cli/version.txt);
-        # Defense in depth only: the flake input must already be a public snapshot.
+        # 이 검사는 추가 방어선이다. 플레이크 입력은 이미 공개 스냅샷이어야 한다.
         src = builtins.path {
           path = ./.;
           name = "harness-public-code";
@@ -62,7 +62,7 @@
             else type == "regular" && builtins.elem rel files;
         };
         vendorHash = nixpkgs.lib.removeSuffix "\n" (builtins.readFile ./dev/vendor-hash.txt);
-        # Full regression suite runs once via just check, with real crypto tools.
+        # 전체 회귀 테스트는 just verify에서 실제 암호화 도구로 한 번 실행한다.
         doCheck = false;
         subPackages = ["."];
         nativeBuildInputs = [pkgs.makeWrapper];

@@ -60,14 +60,14 @@ func TestReconcileRejectsArchiveChangedSinceWorkspaceOpened(t *testing.T) {
 }
 
 func TestWorkspaceWithoutBaselineCanAdoptMissingArchive(t *testing.T) {
-	// GIVEN a workspace with neither a baseline nor a vault.
+	// 기준값과 Vault가 모두 없는 작업 공간을 준비한다.
 	c := fixtureConfig(t)
 	fixtureTree(t, c.workspace)
 
-	// WHEN the workspace baseline is checked.
+	// 작업 공간의 기준값을 확인한다.
 	baseline, err := checkWorkspaceBase(c)
 
-	// THEN the absent vault is recorded as the baseline.
+	// Vault가 없다는 상태를 기준값으로 기록한다.
 	must(t, err)
 	data, err := os.ReadFile(workspaceBasePath(c))
 	must(t, err)
@@ -77,15 +77,15 @@ func TestWorkspaceWithoutBaselineCanAdoptMissingArchive(t *testing.T) {
 }
 
 func TestWorkspaceWithoutBaselineCannotAdoptExistingVault(t *testing.T) {
-	// GIVEN a workspace without a baseline and a vault that already exists.
+	// 기존 Vault가 있고 기준값은 없는 작업 공간을 준비한다.
 	c := fixtureConfig(t)
 	fixtureTree(t, c.workspace)
 	put(t, c.archive, "existing archive")
 
-	// WHEN the workspace baseline is checked.
+	// 작업 공간의 기준값을 확인한다.
 	_, err := checkWorkspaceBase(c)
 
-	// THEN the check fails and leaves the workspace without a baseline.
+	// 검사가 실패하며 작업 공간에 기준값을 기록하지 않는다.
 	if err == nil || !strings.Contains(err.Error(), "workspace baseline missing") {
 		t.Fatalf("unexpected result: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestDeploymentReportNamesOutcome(t *testing.T) {
 }
 
 func TestDeploymentCandidateRunsOneFullValidation(t *testing.T) {
-	// GIVEN a candidate with a validator that records each invocation.
+	// 검증기 호출마다 기록을 남기는 후보를 준비한다.
 	c := fixtureConfig(t)
 	fixtureTree(t, c.workspace)
 	put(t, filepath.Join(c.workspace, "skill/fixture/SKILL.md"),
@@ -165,11 +165,11 @@ func TestDeploymentCandidateRunsOneFullValidation(t *testing.T) {
 	log := filepath.Join(c.state, "validator.log")
 	t.Setenv("HARNESS_VALIDATOR_LOG", log)
 
-	// WHEN structural checks and deployment validation run in order.
+	// 구조 검사와 배포 검증을 순서대로 실행한다.
 	must(t, validateStructure(c.workspace))
 	_, err := deploymentNodes(c, c.workspace)
 
-	// THEN full validation runs exactly once.
+	// 전체 검증은 정확히 한 번 실행된다.
 	must(t, err)
 	data, err := os.ReadFile(log)
 	must(t, err)
@@ -246,7 +246,7 @@ func TestSetupEmptyIntegration(t *testing.T) {
 }
 
 func TestLockCommitRechecksWorkspaceBase(t *testing.T) {
-	// GIVEN a workspace opened before the vault changed.
+	// Vault가 바뀌기 전에 열어 둔 작업 공간을 준비한다.
 	c := fixtureConfig(t)
 	fixtureTree(t, c.workspace)
 	must(t, writeWorkspaceBase(c, "absent"))
@@ -254,10 +254,10 @@ func TestLockCommitRechecksWorkspaceBase(t *testing.T) {
 	must(t, err)
 	put(t, c.archive, "new archive")
 
-	// WHEN the stale workspace is committed.
+	// 기준이 지난 작업 공간을 저장한다.
 	err = lockCommit(c, c.state, snapshot, snapshot)
 
-	// THEN the baseline check rejects the commit and preserves the workspace.
+	// 기준값 검사가 저장을 거부하고 작업 공간을 보존한다.
 	if err == nil || !strings.Contains(err.Error(), "vault changed since workspace opened") {
 		t.Fatalf("unexpected commit result: %v", err)
 	}
@@ -289,16 +289,16 @@ func TestTwoWorkspacesShareVaultLockIntegration(t *testing.T) {
 	}
 
 	t.Run("another workspace owns the lock", func(t *testing.T) {
-		// GIVEN the first workspace holds the shared vault lock.
+		// 첫 작업 공간이 공유 Vault의 잠금을 획득한 상태를 준비한다.
 		first, second, snapshot := sharedVault(t)
 		lock, err := vaultOperationLock(first)
 		must(t, err)
 		t.Cleanup(func() { must(t, lock.Close()) })
 
-		// WHEN the second workspace tries to commit.
+		// 두 번째 작업 공간에서 저장을 시도한다.
 		err = lockCommit(second, second.state, snapshot, snapshot)
 
-		// THEN the lock blocks the second writer.
+		// 잠금이 두 번째 저장을 차단한다.
 		if err == nil || !strings.Contains(err.Error(), "operation busy") {
 			t.Fatalf("concurrent writer was not blocked: %v", err)
 		}
@@ -308,16 +308,16 @@ func TestTwoWorkspacesShareVaultLockIntegration(t *testing.T) {
 	})
 
 	t.Run("another workspace already committed", func(t *testing.T) {
-		// GIVEN the first workspace has committed since the second one was opened.
+		// 두 번째 작업 공간을 연 뒤 첫 작업 공간의 저장을 완료한다.
 		first, second, snapshot := sharedVault(t)
 		must(t, reconcile(first, "sync"))
 		written, err := readRegular(first.archive)
 		must(t, err)
 
-		// WHEN the second workspace tries to commit its stale snapshot.
+		// 두 번째 작업 공간에서 기준이 지난 스냅샷의 저장을 시도한다.
 		err = lockCommit(second, second.state, snapshot, snapshot)
 
-		// THEN the stale commit is rejected and both workspace and ciphertext are preserved.
+		// 기준이 지난 저장은 거부되며 작업 공간과 암호문을 모두 보존한다.
 		if err == nil || !strings.Contains(err.Error(), "vault changed") {
 			t.Fatalf("stale second workspace was not rejected: %v", err)
 		}

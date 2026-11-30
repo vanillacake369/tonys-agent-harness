@@ -7,7 +7,7 @@ setup:
     @bash dev/environment-run.sh check
     @bash dev/environment-run.sh build
 
-# Run the full repository checks and build without changing dependency pins.
+# 의존성 고정 값을 유지하면서 저장소 전체를 검증하고 빌드한다.
 verify:
     @bash dev/environment-run.sh check
     @bash dev/environment-run.sh build

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Build-time structural checks only.
-# Bundled Skill scripts are never executed during validation.
+# 빌드 단계에서는 구조만 검사한다.
+# 검증 중에는 번들에 포함된 스킬 스크립트를 실행하지 않는다.
 set -euo pipefail
 skill=$1
 bundle=${2:-}
@@ -21,5 +21,5 @@ if grep -rIEq '(/Users/[^/[:space:]]+/|/home/[^/[:space:]]+/|BEGIN ([A-Z ]+ )?PR
     fail PERSONAL_PATH_OR_SECRET
 fi
 
-# One parser reads both frontmatter and Markdown links.
+# 한 파서로 머리말과 마크다운 링크를 함께 읽는다.
 python3 "$parser" skill-structure "$skill" "$bundle"

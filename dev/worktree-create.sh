@@ -19,7 +19,7 @@ primary=$(cd "${common%/*}" && pwd -P)
 target="${primary%/*}/$name"
 branch="codex/$name"
 
-# Reserve the name so even an empty pre-existing path is left alone.
+# 이름을 미리 확보해 비어 있더라도 이미 존재하는 경로를 보존한다.
 mkdir "$target" || fail 'destination already exists or cannot be created'
 if ! git -C "$primary" -c core.hooksPath=/dev/null worktree add -b "$branch" "$target" refs/heads/main >&2; then
   rmdir "$target" 2>/dev/null || true

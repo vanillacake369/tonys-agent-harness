@@ -9,7 +9,7 @@ import (
 )
 
 func TestNodesReadRunsIndependentValidatorsConcurrently(t *testing.T) {
-	// GIVEN four independent skills whose validators wait for another worker.
+	// 서로 다른 작업자가 시작할 때까지 기다리는 검증기를 가진 독립 스킬 네 개를 준비한다.
 	c := fixtureConfig(t)
 	root := c.workspace
 	must(t, emptyTree(root))
@@ -34,10 +34,10 @@ done
 exit 1
 `)
 
-	// WHEN the bundle is validated.
+	// 번들을 검증한다.
 	nodes, err := nodesRead(c, root)
 
-	// THEN all validators complete with their peers.
+	// 모든 검증기가 다른 작업자와 함께 완료된다.
 	must(t, err)
 	if len(nodes) != 4 {
 		t.Fatalf("got %d nodes want 4", len(nodes))
@@ -90,7 +90,7 @@ func TestSkillValidatorIntegration(t *testing.T) {
 func TestDAGProjectsStageCapabilitiesIntegration(t *testing.T) {
 	integrationOnly(t)
 
-	// GIVEN a review DAG and a locally declared evidence tool.
+	// 리뷰 DAG와 로컬에 선언한 증거 수집 도구를 준비한다.
 	c := fixtureConfig(t)
 	root := c.workspace
 	must(t, emptyTree(root))
@@ -119,15 +119,15 @@ func TestDAGProjectsStageCapabilitiesIntegration(t *testing.T) {
 		{name: "missing tool", tool: "missing-tool", wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// GIVEN a DAG stage referencing the selected tool.
+			// 선택한 도구를 참조하는 DAG 단계를 준비한다.
 			doc := strings.Replace(string(body), "  - id: experiment\n",
 				"  - id: experiment\n    capabilities: ["+tc.tool+"]\n", 1)
 			put(t, path, doc)
 
-			// WHEN the bundle is validated.
+			// 번들을 검증한다.
 			nodes, err := validate(c, root)
 
-			// THEN a missing reference is rejected and a declared tool appears in the graph.
+			// 존재하지 않는 참조는 거부하고 선언된 도구는 그래프에 포함한다.
 			if tc.wantError {
 				if err == nil || !strings.Contains(err.Error(), "invalid capability relation") {
 					t.Fatalf("expected dangling stage Capability to be rejected: %v", err)

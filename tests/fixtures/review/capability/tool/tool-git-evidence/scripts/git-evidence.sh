@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Constrained, read-only Git evidence observation. No arbitrary Git arguments.
+# 범위를 제한한 읽기 전용 Git 증거를 조회하며 임의의 Git 인자는 받지 않는다.
 set -euo pipefail
 
 emit_failure() {

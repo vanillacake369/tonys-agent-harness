@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Static contract validation only.
-# The referenced Tool is never executed during validation.
+# 계약의 정적 구조만 검증한다.
+# 검증 중에는 참조된 도구를 실행하지 않는다.
 set -euo pipefail
 
 contract=${1:?usage: validate-tool-contract.sh TOOL_JSON TOOL_MD SKILL_MD SCHEMA_JSON [REPO_ROOT]}

@@ -82,16 +82,16 @@ func TestSkillAuthoringIntegration(t *testing.T) {
 func TestSkillValidationWithoutCheckoutIntegration(t *testing.T) {
 	integrationOnly(t)
 
-	// GIVEN a valid skill draft and no Harness checkout.
+	// 유효한 스킬 초안을 준비하고 Harness 체크아웃은 두지 않는다.
 	root := temp(t)
 	app := NewApplication()
 	path, err := app.ScaffoldSkill("skill/skl-pre-fixture-ljh", root)
 	must(t, err)
 	t.Setenv("HARNESS_REPO", filepath.Join(root, "absent-checkout"))
 
-	// WHEN the standalone validator runs.
+	// 단독 검증기를 실행한다.
 	err = app.ValidateSkill(path)
 
-	// THEN the draft passes using the embedded validator.
+	// 내장 검증기로 초안 검증을 통과한다.
 	must(t, err)
 }

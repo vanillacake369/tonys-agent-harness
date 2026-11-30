@@ -36,7 +36,7 @@ type graphView struct {
 type GraphRequest struct {
 	Target, Format, Relation string
 	Reverse, Runtime         bool
-	Depth                    int // -1 means unlimited
+	Depth                    int // -1은 깊이 제한이 없음을 뜻한다.
 }
 
 func graphRequest(req GraphRequest) (graphOptions, error) {

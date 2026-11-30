@@ -1,4 +1,4 @@
-"""Compare Nix structural metrics at a Git ref and in the working tree."""
+"""Git 참조와 작업 트리의 Nix 구조 지표를 비교한다."""
 
 import argparse
 import json

@@ -1,4 +1,4 @@
-# Status is read-only and reports every catalog provider.
+# 상태를 읽기 전용으로 조회하고 카탈로그의 모든 Provider를 표시한다.
 exec $HARNESS_BIN
 stdout 'Vault present: false \| Workspace open: false \| Runtime present: false \| Key present: false'
 stdout 'provider=claude status=DISABLED'
@@ -9,18 +9,18 @@ stdout 'Next: harness setup'
 ! exists vault
 ! exists config
 
-# Provider JSON remains a stable machine-readable boundary.
+# Provider JSON 출력은 자동화에서 사용하는 기존 형식을 유지한다.
 exec $HARNESS_BIN provider status --format json
 stdout '"schema_version":1'
 stdout '"name":"codex","state":"DISABLED"'
 ! stderr .
 ! exists state
 
-# Cobra input errors remain distinct from execution errors.
+# Cobra 입력 오류와 실행 오류를 구분한다.
 ! exec $HARNESS_BIN missing
 stderr '^BLOCKED: unknown command "missing" for "harness"'
 
-# Setup persists only the checkout selection. Status works from another directory.
+# 설정은 선택한 체크아웃만 저장한다. 다른 디렉터리에서도 상태를 조회할 수 있다.
 env HARNESS_REPO=
 ! exec $HARNESS_BIN status
 stderr 'run harness setup --repo PATH'
@@ -33,14 +33,14 @@ stdout '"next_action":"harness setup"'
 ! exists vault
 ! exists config
 
-# Source pin requires explicit input; removed legacy names are absent from help.
+# 소스 고정에는 명시적인 입력이 필요하며 폐기한 옛 명령은 도움말에서 제외한다.
 ! exec $HARNESS_BIN source pin example ''
 stderr 'full reviewed revision required'
 ! exists state
 exec $HARNESS_BIN source --help
 ! stdout 'update'
 
-# The root help exposes lifecycle commands and the authoring group.
+# 최상위 도움말에 생명 주기 명령과 작성 명령 그룹을 표시한다.
 exec $HARNESS_BIN edit --help
 stdout '--apply'
 exec $HARNESS_BIN skill new --help

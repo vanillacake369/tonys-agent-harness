@@ -64,7 +64,7 @@ func runtimeNode(c config, root, target string, n node, description string) erro
 	return nil
 }
 
-// 평탄화된 provider discovery에서도 공통 정책 경로가 유지되도록 한다.
+// Provider가 평탄화된 경로에서 스킬을 찾을 때도 공통 정책 경로가 유지되도록 한다.
 func runtimePolicyLink(c config, target, id string) error {
 	var path = filepath.Join(target, id, "SKILL.md")
 	var b, err = readRegular(path)
@@ -79,7 +79,7 @@ func runtimePolicyLink(c config, target, id string) error {
 	return os.WriteFile(path, []byte(text), 0600)
 }
 
-// Native subagent 실행을 가정하지 않는 portable role discovery를 제공한다.
+// Provider의 하위 에이전트 실행 기능에 의존하지 않고 역할을 조회할 수 있게 한다.
 func runtimeAgentDescriptions(root string) (map[string]string, error) {
 	var result = map[string]string{}
 	var path = filepath.Join(root, "catalog.json")
@@ -107,7 +107,7 @@ func runtimeAgentDescriptions(root string) (map[string]string, error) {
 func runtimeAgentProfile(c config, target, id, description string) error {
 	if description == "" {
 		return nil
-	} // Legacy profiles remain in the original snapshot.
+	} // 이전 프로필은 원본 스냅샷에 보존한다.
 	var dir = filepath.Join(target, id)
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return err

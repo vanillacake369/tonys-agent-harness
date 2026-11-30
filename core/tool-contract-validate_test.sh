@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Direct Tool tests: no provider, network, user HOME, or real repository state.
+# 도구를 단독 검사하며 Provider, 네트워크, 사용자 홈과 실제 저장소 상태를 사용하지 않는다.
 set -euo pipefail
 
 root=${HARNESS_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
@@ -144,8 +144,8 @@ if bash "$validator" "$fixture/unknown-key.json" "$tool_doc" "$skill_doc" "$sche
   fail UNKNOWN_KEY_ACCEPTED
 fi
 
-# A second Tool with the same read-only contract shape must validate without
-# changing the shared schema or this validator.
+# 같은 읽기 전용 계약 구조를 가진 두 번째 도구도
+# 공통 스키마와 검증기를 변경하지 않고 검증을 통과해야 한다.
 cat > "$fixture/inspect.md" <<'EOF'
 # Inspect Tool
 

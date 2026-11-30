@@ -9,11 +9,11 @@ cp -R "$sample" "$fixture/harness-smoke"
 chmod -R u+w "$fixture"
 bash "$validator" "$fixture/harness-smoke"
 expect_failure() {
-  # WHEN the prepared skill is validated.
+  # 준비한 스킬을 검증한다.
   local status=0
   bash "$validator" "$fixture/harness-smoke" > "$fixture/log" 2>&1 || status=$?
 
-  # THEN validation fails with the expected diagnostic.
+  # 검증이 실패하며 예상한 진단을 표시한다.
   if [[ "$status" == 0 ]]; then
     echo "unexpected validation success: $1" >&2
     exit 1
@@ -67,13 +67,13 @@ printf '%s\n' \
   '---' '# Fixture' > "$fixture/harness-smoke/SKILL.md"
 expect_failure INVALID_SKILL
 
-# GIVEN a skill references an existing file outside its root.
+# 스킬 루트 밖에 존재하는 파일을 참조하는 스킬을 준비한다.
 cp "$sample/SKILL.md" "$fixture/harness-smoke/SKILL.md"
 printf '\n[crosses the root](../other.md)\n' >> "$fixture/harness-smoke/SKILL.md"
 touch "$fixture/other.md"
 expect_failure INVALID_RESOURCE
 
-# GIVEN the frontmatter declares the description twice.
+# 설명을 두 번 선언한 머리말을 준비한다.
 printf '%s\n' '---' 'name: harness-smoke' 'description: test' 'description: duplicate' '---' '# Fixture' \
   > "$fixture/harness-smoke/SKILL.md"
 expect_failure INVALID_SKILL

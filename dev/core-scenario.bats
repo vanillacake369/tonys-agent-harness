@@ -114,7 +114,7 @@ SH
 }
 
 @test "profiling rejects non-Linux hosts before running tools" {
-  # GIVEN the host reports Darwin.
+  # 호스트가 Darwin을 보고하도록 준비한다.
   mock_bin="$test_root/bin"
   mkdir -p "$mock_bin"
   cat >"$mock_bin/uname" <<'SH'
@@ -123,16 +123,16 @@ printf 'Darwin\n'
 SH
   chmod 0700 "$mock_bin/uname"
 
-  # WHEN the perf scenario is requested.
+  # perf 시나리오를 요청한다.
   run env PATH="$mock_bin" "$BASH" "$BATS_TEST_DIRNAME/profile-core.sh" perf
 
-  # THEN profiling rejects the platform before invoking a profiling tool.
+  # 프로파일링 도구를 호출하기 전에 지원하지 않는 플랫폼을 거부한다.
   [ "$status" -eq 2 ]
   [ "$output" = 'BLOCKED: core profiling requires Linux' ]
 }
 
 @test "profiling reports a missing Linux tool without attempting the scenario" {
-  # GIVEN a Linux host without perf.
+  # perf가 없는 Linux 호스트를 준비한다.
   mock_bin="$test_root/bin"
   mkdir -p "$mock_bin"
   cat >"$mock_bin/uname" <<'SH'
@@ -141,16 +141,16 @@ printf 'Linux\n'
 SH
   chmod 0700 "$mock_bin/uname"
 
-  # WHEN the perf scenario is requested.
+  # perf 시나리오를 요청한다.
   run env PATH="$mock_bin" "$BASH" "$BATS_TEST_DIRNAME/profile-core.sh" perf
 
-  # THEN profiling reports the missing executable.
+  # 프로파일링이 실행 파일의 부재를 보고한다.
   [ "$status" -eq 1 ]
   [ "$output" = 'BLOCKED: perf unavailable' ]
 }
 
 @test "trace rejects a successful probe that observed no core call" {
-  # GIVEN a Linux probe exits successfully with zero calls.
+  # 관측한 호출이 없는 Linux 프로브가 성공 코드로 종료되도록 준비한다.
   mock_bin="$test_root/bin"
   mkdir -p "$mock_bin"
   cat >"$mock_bin/uname" <<'SH'
@@ -163,10 +163,10 @@ printf '@calls: 0\n'
 SH
   chmod 0700 "$mock_bin/uname" "$mock_bin/bpftrace"
 
-  # WHEN the trace scenario is requested.
+  # 추적 시나리오를 요청한다.
   run env PATH="$mock_bin:$PATH" "$BASH" "$BATS_TEST_DIRNAME/profile-core.sh" trace
 
-  # THEN profiling reports the missing observation and fails.
+  # 프로파일링이 관측값 누락을 보고하고 실패한다.
   [ "$status" -eq 1 ]
   [[ "$output" == *'BLOCKED: core.readStatus call not observed'* ]]
 }
