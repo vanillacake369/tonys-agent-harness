@@ -7,6 +7,7 @@ cli/version.txt
 config/command-author.go
 config/command-config.go
 config/command-config_test.go
+config/command-setup.go
 contract/git-evidence.json
 contract/git-evidence.schema.json
 contract/local-access.json
@@ -28,9 +29,11 @@ core/graph-render_test.go
 core/metadata-validate.py
 core/provider-link.go
 core/provider-link_test.go
+core/provider-plan.go
 core/runtime-generation.go
 core/runtime-generation_test.go
 core/scenario-status.txtar
+core/setup-config.go
 core/skill-author.go
 core/skill-author_test.go
 core/skill-validate.sh

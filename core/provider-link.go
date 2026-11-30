@@ -214,22 +214,15 @@ func providerState(c config, name string) (providerStateValue, error) {
 		if missing {
 			return providerDisabled, nil
 		}
-		migration, migrationErr := providerMigrationPending(c, link)
-		if migrationErr != nil {
-			return "", migrationErr
-		}
-		if !migration {
-			return providerDisabled, nil
-		}
 		live, liveErr := livePath(c)
 		if liveErr != nil || live == "" {
-			return providerBlocked, nil
+			return providerDisabled, nil
 		}
-		state, inspectErr := providerInspect(c, link, live)
-		if inspectErr != nil || state == providerConflict {
-			return state, inspectErr
+		migration, err := providerMigrationPending(c, link, live)
+		if migration {
+			return providerMigrationRequired, nil
 		}
-		return providerMigrationRequired, nil
+		return providerDisabled, err
 	}
 	live, err := livePath(c)
 	if err != nil || live == "" {
@@ -244,58 +237,62 @@ func providerState(c config, name string) (providerStateValue, error) {
 	state, err := providerInspect(c, link, live)
 	return state, err
 }
-func providerMigrationPending(c config, link string) (bool, error) {
-	if !exists(link) {
+func providerMigrationPending(c config, link, live string) (bool, error) {
+	if providerSafeDir(link) != nil {
 		return false, nil
 	}
-	if err := providerSafeDir(link); err != nil {
-		return false, nil
-	}
-	entries, err := os.ReadDir(link)
+	ids, err := providerIDs(live)
 	if err != nil {
 		return false, err
 	}
-	for _, entry := range entries {
-		if providerOwnershipRead(c, filepath.Join(link, entry.Name())) == providerPrior {
+	for _, id := range ids {
+		if providerOwnershipRead(c, filepath.Join(link, id)) == providerPrior {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 func providerInspect(c config, link, root string) (providerStateValue, error) {
-	if !exists(link) {
-		return providerDrifted, nil
-	}
-	if providerSafeDir(link) != nil {
-		return providerConflict, nil
-	}
 	ids, err := providerIDs(root)
 	if err != nil {
 		return "", err
 	}
+	state, _, err := inspectProviderIDs(c, link, ids)
+	return state, err
+}
+
+func inspectProviderIDs(c config, link string, ids []string) (providerStateValue, []string, error) {
+	if !exists(link) {
+		return providerDrifted, nil, nil
+	}
+	if providerLegacy(c, link) {
+		return providerConnected, nil, providerSafeDir(filepath.Dir(link))
+	}
+	if providerSafeDir(link) != nil {
+		return providerConflict, nil, nil
+	}
 	state := providerConnected
+	var conflicts []string
 	for _, id := range ids {
 		path := filepath.Join(link, id)
-		if !exists(path) {
+		_, err := os.Lstat(path)
+		switch {
+		case os.IsNotExist(err):
 			state = providerDrifted
-			continue
+		case err != nil:
+			return "", nil, err
+		case !providerOwned(c, path):
+			conflicts = append(conflicts, id)
 		}
-		switch providerOwnershipRead(c, path) {
-		case providerCurrent:
-		case providerPrior:
-			state = providerDrifted
-		default:
-			return providerConflict, nil
-		}
+	}
+	if len(conflicts) > 0 {
+		return providerConflict, conflicts, nil
 	}
 	stale, err := providerStale(c, link, ids)
-	if err != nil {
-		return "", err
-	}
 	if len(stale) > 0 {
 		state = providerDrifted
 	}
-	return state, nil
+	return state, nil, err
 }
 func providerStale(c config, link string, ids []string) ([]string, error) {
 	wanted := map[string]bool{}
@@ -309,7 +306,7 @@ func providerStale(c config, link string, ids []string) ([]string, error) {
 	var stale []string
 	for _, e := range entries {
 		p := filepath.Join(link, e.Name())
-		managed := providerOwnershipRead(c, p) != providerUnmanaged
+		managed := providerOwned(c, p)
 		if !wanted[e.Name()] && managed {
 			stale = append(stale, p)
 		}
@@ -330,49 +327,53 @@ func connect(c config, args []string) error {
 	if err != nil || live == "" {
 		return errors.New("run harness apply first")
 	}
+	definition, err := providerDefinitionRead(c, name)
+	if err != nil {
+		return err
+	}
 	link, err := providerLink(c, name)
 	if err != nil {
 		return err
 	}
-	if err = providerPrepare(c, link, live); err != nil {
+	target := providerTarget{name, link, definition.SkillsPath}
+	ids, err := providerIDs(live)
+	if err != nil {
 		return err
+	}
+	row := checkProvider(c, target, ids, providerRuntimeNodes(live))
+	if row.Result != "READY" {
+		return errors.New(row.diagnostic())
 	}
 	if err = atomicWrite(providerMarker(c, name), []byte("approved\n")); err != nil {
 		return err
 	}
-	if err = providerReconcile(c, []string{link}); err != nil {
+	if err = providerReconcile(c, []providerTarget{target}); err != nil {
 		return err
 	}
 	fmt.Println("CONNECTED:", name)
 	return nil
 }
-func providerPrepare(c config, link, root string) error {
-	parent := filepath.Dir(link)
-	if exists(parent) {
-		if err := providerSafeDir(parent); err != nil {
-			return err
-		}
-	} else if err := providerSafeDir(filepath.Dir(parent)); err != nil {
+func providerRuntimeNodes(live string) map[string]node {
+	data, err := readRegular(filepath.Join(live, runtimeGraphFile))
+	if err != nil {
+		return nil
+	}
+	nodes, _ := graphRuntimeNodes(data)
+	return nodes
+}
+
+func providerApply(c config, link string, ids []string) error {
+	if err := providerPathReady(c, link); err != nil {
 		return err
 	}
-	if providerLegacy(c, link) {
-		return providerSafeDir(filepath.Dir(link))
-	}
-	state, err := providerInspect(c, link, root)
+	state, _, err := inspectProviderIDs(c, link, ids)
 	if err != nil {
 		return err
 	}
 	if state == providerConflict {
-		return fmt.Errorf("provider %s conflict; inspect existing skill links and resolve manually",
-			filepath.Base(filepath.Dir(link)))
+		return errors.New("provider skill paths changed after preflight")
 	}
-	return nil
-}
-func providerApply(c config, link, root string) error {
-	if err := providerPrepare(c, link, root); err != nil {
-		return err
-	}
-	if providerLegacy(c, link) {
+	if state == providerConnected {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
@@ -385,10 +386,6 @@ func providerApply(c config, link, root string) error {
 		return err
 	}
 	if err := providerSafeDir(link); err != nil {
-		return err
-	}
-	ids, err := providerIDs(root)
-	if err != nil {
 		return err
 	}
 	for _, id := range ids {
@@ -405,100 +402,62 @@ func providerApply(c config, link, root string) error {
 			return err
 		}
 	}
+	state, _, err = inspectProviderIDs(c, link, ids)
+	if err != nil {
+		return err
+	}
+	if state != providerConnected {
+		return errors.New("provider reconciliation incomplete")
+	}
 	return nil
 }
 func providerAdd(c config, link, id string) error {
 	path := filepath.Join(link, id)
-	ownership := providerOwnershipRead(c, path)
-	if ownership == providerCurrent {
+	if providerOwned(c, path) {
 		return nil
-	}
-	if ownership == providerPrior {
-		return providerReplace(c, path, id)
 	}
 	return os.Symlink(filepath.Join(c.runtime, "skills", id), path)
 }
-func providerReplace(c config, path, id string) (resultErr error) {
-	dir, err := os.MkdirTemp(filepath.Dir(path), ".harness-link-")
-	if err != nil {
-		return err
-	}
-	defer cleanupPath(&resultErr, dir)
-	next := filepath.Join(dir, id)
-	if err = os.Symlink(filepath.Join(c.runtime, "skills", id), next); err != nil {
-		return err
-	}
-	if providerOwnershipRead(c, path) != providerPrior {
-		return errors.New("provider ownership changed")
-	}
-	return os.Rename(next, path)
-}
 func providerRemove(c config, path string) error {
-	if providerOwnershipRead(c, path) == providerUnmanaged {
+	if !providerOwned(c, path) {
 		return errors.New("provider ownership changed")
 	}
 	return os.Remove(path)
 }
-func providerTargets(c config) ([]string, error) {
-	providers, err := providerDefinitions(c)
-	if err != nil {
-		return nil, err
-	}
-	var links []string
-	for _, provider := range providers {
-		link, err := providerLink(c, provider.Name)
-		if err != nil {
-			return nil, err
-		}
-		approved, err := providerApproved(c, provider.Name)
-		if err != nil {
-			return nil, err
-		}
-		if approved || providerLegacy(c, link) {
-			links = append(links, link)
-		}
-	}
-	return links, nil
-}
-func providerPreflight(c config, root string) ([]string, error) {
-	links, err := providerTargets(c)
-	if err != nil {
-		return nil, err
-	}
-	for _, link := range links {
-		if err = providerPrepare(c, link, root); err != nil {
-			return nil, err
-		}
-	}
-	return links, nil
-}
-func providerReconcile(c config, links []string) error {
-	if len(links) == 0 {
+
+/*
+활성화 후 링크 조정에 실패하면 완료한 대상과 남은 대상을 보고한다.
+이미 적용된 Runtime과 소유 링크는 다음 apply에서 재사용한다.
+*/
+func providerReconcile(c config, targets []providerTarget) error {
+	if len(targets) == 0 {
 		return nil
 	}
 	live, err := livePath(c)
 	if err != nil {
 		return err
 	}
-	for _, link := range links {
-		if err = providerApply(c, link, live); err != nil {
-			return err
+	ids, err := providerIDs(live)
+	if err != nil {
+		return err
+	}
+	var completed []string
+	for i, target := range targets {
+		if err = providerApply(c, target.link, ids); err != nil {
+			return fmt.Errorf("provider sync completed=%v failed=%s pending=%v: %s; retry harness apply",
+				completed, target.name, providerTargetNames(targets[i+1:]), PublicError(err))
 		}
-		state, err := providerInspectAfter(c, link, live)
-		if err != nil {
-			return err
-		}
-		if state != providerConnected {
-			return errors.New("provider reconciliation incomplete; retry harness apply")
-		}
+		completed = append(completed, target.name)
 	}
 	return nil
 }
-func providerInspectAfter(c config, link, root string) (providerStateValue, error) {
-	if providerLegacy(c, link) {
-		return providerConnected, providerSafeDir(filepath.Dir(link))
+
+func providerTargetNames(targets []providerTarget) []string {
+	names := make([]string, 0, len(targets))
+	for _, target := range targets {
+		names = append(names, target.name)
 	}
-	return providerInspect(c, link, root)
+	return names
 }
 
 /*
@@ -548,19 +507,6 @@ func providerDetach(c config, link string, approved bool) error {
 		}
 	}
 	return nil
-}
-
-func providerChanges(c config, links []string, root string) (bool, error) {
-	for _, link := range links {
-		state, err := providerInspectAfter(c, link, root)
-		if err != nil {
-			return false, err
-		}
-		if state != providerConnected {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 func Connect(name string) error {

@@ -302,6 +302,10 @@ func SetupRepository() error {
 	if _, err = readStatus(c); err != nil {
 		return err
 	}
+	return registerRepository(c)
+}
+
+func registerRepository(c config) error {
 	path, err := defaultRepositoryPath()
 	if err != nil {
 		return err
@@ -392,14 +396,14 @@ func statusNext(r StatusReport, runtimeDirectory bool, defaultProvider string) s
 		return "inspect legacy plaintext before migration"
 	case !r.ArchiveExists && runtimeDirectory:
 		return "restore the existing encrypted Vault"
-	case r.ArchiveExists && !r.KeyExists:
+	case (r.ArchiveExists || r.WorkspaceExists) && !r.KeyExists:
 		return "restore the age key for this Vault"
+	case (r.WorkspaceExists || r.ArchiveExists) && !r.RuntimeExists:
+		return "harness apply"
 	case r.WorkspaceExists:
 		return "harness apply --dry-run"
 	case !r.ArchiveExists:
-		return "harness config init PATH or empty"
-	case !r.RuntimeExists:
-		return "harness apply"
+		return "harness setup"
 	default:
 		return providerNext(r.Providers, defaultProvider)
 	}
@@ -442,9 +446,9 @@ func providerNext(rows []ProviderStatus, defaultProvider string) string {
 	for _, row := range rows {
 		switch row.State {
 		case "CONFLICT":
-			return "harness provider status " + row.Name
+			return "harness apply --dry-run --verbose"
 		case "MIGRATION_REQUIRED":
-			return "harness provider connect " + row.Name
+			return "disconnect " + row.Name + " from the previous Harness state before connecting"
 		case "DRIFTED", "BLOCKED":
 			return "harness apply"
 		case "CONNECTED":

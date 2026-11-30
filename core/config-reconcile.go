@@ -18,6 +18,22 @@ import (
 기존 원본과 키는 덮어쓰지 않으며 이미 초기화된 상태를 apply로 암묵 변환하지 않는다.
 */
 func setup(c config, args []string) error {
+	if err := setupPrepare(c, args); err != nil {
+		return err
+	}
+	if args[0] == "empty" {
+		fmt.Println("EDIT:", c.workspace)
+		fmt.Println("PENDING: add a valid capability, then run harness apply")
+		return nil
+	}
+	if err := reconcile(c, "sync"); err != nil {
+		return err
+	}
+	fmt.Println("READY: harness edit; harness apply")
+	return status(c)
+}
+
+func setupPrepare(c config, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: harness config init SOURCE|empty")
 	}
@@ -32,23 +48,10 @@ func setup(c config, args []string) error {
 	if exists(filepath.Join(c.repo, "capability")) || exists(filepath.Join(c.repo, ".runtime")) {
 		return errors.New("legacy plaintext; move outside checkout manually")
 	}
-	var isEmptySetup = len(args) == 1 && args[0] == "empty"
 	if exists(c.runtime) {
 		return errors.New("vault missing from initialized state; restore ciphertext instead of reinitializing")
 	}
-	if err = setupInitialize(c, args); err != nil {
-		return err
-	}
-	if isEmptySetup {
-		fmt.Println("EDIT:", c.workspace)
-		fmt.Println("PENDING: add a valid capability, then run harness apply")
-		return nil
-	}
-	if err = reconcile(c, "sync"); err != nil {
-		return err
-	}
-	fmt.Println("READY: harness edit; harness apply")
-	return status(c)
+	return setupInitialize(c, args)
 }
 
 // 최초 설정은 명시적인 디렉터리 또는 empty만 받는다.
@@ -180,10 +183,10 @@ func reconcile(c config, cmd string) error {
 }
 
 func reconcileFormat(c config, cmd string, jsonOutput bool) error {
-	return reconcileWithOptions(c, cmd, jsonOutput, false, false)
+	return reconcileWithOptions(c, cmd, false, ReconcileRequest{JSON: jsonOutput})
 }
 
-func reconcileWithOptions(c config, cmd string, jsonOutput, quiet, verbose bool) (resultErr error) {
+func reconcileWithOptions(c config, cmd string, quiet bool, req ReconcileRequest) (resultErr error) {
 	if cmd != "plan" && cmd != "sync" && cmd != "lock" && cmd != "unlock" {
 		return errors.New("unknown command")
 	}
@@ -282,8 +285,8 @@ func reconcileWithOptions(c config, cmd string, jsonOutput, quiet, verbose bool)
 	}
 	return deploy(c, deployment{
 		stage: stage, root: root, nodes: nodes, plain: after, before: before,
-		changed: changed, plan: cmd == "plan", editing: editing, jsonOutput: jsonOutput, verbose: verbose,
-		archiveBase: archiveBase,
+		changed: changed, plan: cmd == "plan", editing: editing, jsonOutput: req.JSON, verbose: req.Verbose,
+		archiveBase: archiveBase, skipProviders: req.SkipProviders,
 	})
 }
 
@@ -348,6 +351,9 @@ type deployment struct {
 	plain, before                               []byte
 	changed, plan, editing, jsonOutput, verbose bool
 	providersChanged                            bool
+	skipProviders                               []string
+	providerChecks                              []providerCheck
+	providerTargets                             []providerTarget
 }
 
 func archiveChanged(c config, path string, after []byte) (bool, error) {
@@ -392,14 +398,13 @@ func deploy(c config, d deployment) error {
 	if err != nil {
 		return err
 	}
-	links, err := providerPreflight(c, target)
+	options := providerPlanOptions{preview: d.plan, skip: d.skipProviders, nodes: d.nodes}
+	plan, err := providerPreflight(c, target, options)
 	if err != nil {
 		return err
 	}
-	d.providersChanged, err = providerChanges(c, links, target)
-	if err != nil {
-		return err
-	}
+	d.providersChanged = plan.changed
+	d.providerChecks, d.providerTargets = plan.checks, plan.targets
 	if d.plan {
 		return deploymentReport(d, drift, changes)
 	}
@@ -415,10 +420,11 @@ func deploy(c config, d deployment) error {
 		err = runtimeCleanup(c, live)
 	}
 	if err != nil {
-		return fmt.Errorf("vault commit completed; runtime activation or cleanup incomplete: %w", err)
+		return fmt.Errorf("vault phase completed; runtime activation or cleanup incomplete: %s; retry harness apply",
+			PublicError(err))
 	}
-	if err = providerReconcile(c, links); err != nil {
-		return fmt.Errorf("runtime committed; provider reconciliation incomplete: %w", err)
+	if err = providerReconcile(c, plan.targets); err != nil {
+		return fmt.Errorf("runtime committed; %s", PublicError(err))
 	}
 	return deploymentReport(d, drift, changes)
 }
@@ -493,13 +499,45 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 	}
 
 	if !d.jsonOutput {
+		writeProviderReport(output, d)
 		return nil
 	}
-	return json.NewEncoder(output).Encode(map[string]any{
+	report := map[string]any{
 		"schema_version": 1, "plan": d.plan, "source_changed": d.changed, "runtime_changed": drift,
 		"added": changes.Added, "removed": changes.Removed, "modified": changes.Modified,
 		"details": reportDetails(d, changes), "providers_changed": d.providersChanged, "outcome": outcome,
-	})
+	}
+	if len(d.providerChecks) != 0 {
+		report["provider_checks"] = providerReportRows(d)
+	}
+	return json.NewEncoder(output).Encode(report)
+}
+
+func writeProviderReport(output io.Writer, d deployment) {
+	for _, row := range providerReportRows(d) {
+		fmt.Fprintf(output, "provider=%s approved=%t result=%s conflicts=%d\n",
+			row.Name, row.Approved, row.Result, row.Conflicts)
+		if row.Reason != "" || len(row.Details) > 0 {
+			fmt.Fprintln(output, row.diagnostic())
+		}
+	}
+	if d.plan {
+		return
+	}
+	for _, target := range d.providerTargets {
+		fmt.Fprintf(output, "provider=%s result=CONNECTED\n", target.name)
+	}
+}
+
+func providerReportRows(d deployment) []providerCheck {
+	if d.verbose {
+		return d.providerChecks
+	}
+	checks := slices.Clone(d.providerChecks)
+	for i := range checks {
+		checks[i].Details = nil
+	}
+	return checks
 }
 
 func reportDetails(d deployment, changes changeSet) []changeDetail {
@@ -534,7 +572,10 @@ func EditWorkspace(target string, apply bool) error {
 	return withInitializedState(func(c config) error { return editTarget(c, target, apply) })
 }
 
-type ReconcileRequest struct{ Plan, JSON, Verbose bool }
+type ReconcileRequest struct {
+	Plan, JSON, Verbose bool
+	SkipProviders       []string
+}
 
 func Reconcile(req ReconcileRequest) error {
 	cmd := "sync"
@@ -542,7 +583,7 @@ func Reconcile(req ReconcileRequest) error {
 		cmd = "plan"
 	}
 	return withInitializedState(func(c config) error {
-		return reconcileWithOptions(c, cmd, req.JSON, false, req.Verbose)
+		return reconcileWithOptions(c, cmd, false, req)
 	})
 }
 

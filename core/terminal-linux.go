@@ -8,8 +8,10 @@ import (
 	"unsafe"
 )
 
-func terminalInput() bool {
+func terminalInput() bool { return terminalFile(os.Stdin) }
+
+func terminalFile(file *os.File) bool {
 	var term syscall.Termios
-	_, _, err := syscall.Syscall(syscall.SYS_IOCTL, os.Stdin.Fd(), syscall.TCGETS, uintptr(unsafe.Pointer(&term)))
+	_, _, err := syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TCGETS, uintptr(unsafe.Pointer(&term)))
 	return err == 0
 }

@@ -38,7 +38,7 @@ teardown() {
   run bash "$scenario" run "$HARNESS_CORE_BIN" "$fixture"
   [ "$status" -eq 0 ]
   [[ "$output" == *"provider=codex status=DISABLED"* ]]
-  [[ "$output" == *"Next: harness config init PATH or empty"* ]]
+  [[ "$output" == *"Next: harness setup"* ]]
   [ ! -e "$fixture/state" ]
 }
 

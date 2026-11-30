@@ -4,7 +4,6 @@ import (
 	"errors"
 	"github.com/spf13/cobra"
 	"slices"
-	"tonys-agent-harness/cli"
 	"tonys-agent-harness/core"
 )
 
@@ -19,15 +18,6 @@ func Command(application core.Application) *cobra.Command {
 }
 
 func LifecycleCommands(application core.Application) []*cobra.Command {
-	setup := &cobra.Command{
-		Use: "setup", Short: "Register a checkout and show the next onboarding step", Args: cobra.NoArgs,
-		RunE: func(_ *cobra.Command, _ []string) error {
-			if err := application.SetupRepository(); err != nil {
-				return err
-			}
-			return cli.RenderStatus(application)
-		},
-	}
 	var path, apply bool
 	edit := &cobra.Command{
 		Use: "edit [kind/id]", Short: "Open the private workspace for editing", Args: cobra.MaximumNArgs(1),
@@ -44,7 +34,7 @@ func LifecycleCommands(application core.Application) []*cobra.Command {
 	edit.Flags().BoolVar(&path, "path", false, "Print the workspace path for external editing")
 	edit.Flags().BoolVar(&apply, "apply", false, "Save and deploy when the editor exits successfully")
 	edit.MarkFlagsMutuallyExclusive("path", "apply")
-	return []*cobra.Command{setup, edit, commandApply(application), commandGraph(application, true)}
+	return []*cobra.Command{commandSetup(application), edit, commandApply(application), commandGraph(application, true)}
 }
 
 func formatValidate(value string, allowed ...string) error {
@@ -76,6 +66,7 @@ func commandApply(application core.Application) *cobra.Command {
 		return application.Reconcile(req)
 	}
 	cmd.Flags().BoolVar(&req.Plan, "dry-run", false, "Preview without deployment")
+	cmd.Flags().StringArrayVar(&req.SkipProviders, "skip-provider", nil, "Defer a provider with no runtime links")
 	cmd.Flags().BoolVar(&req.Verbose, "verbose", false, "Include capability IDs")
 	cmd.Flags().StringVar(&format, "format", "text", "Output: text or json")
 	return cmd

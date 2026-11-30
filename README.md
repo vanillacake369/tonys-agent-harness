@@ -87,45 +87,38 @@ checkout에서 `just install`을 실행하면 현재 checkout을 빌드해 설�
 
 ### 2. 체크아웃 등록과 최초 설정
 
-```sh
-harness setup --repo /absolute/path/to/tonys-agent-harness
-harness status
-```
-
-`setup`은 기본 체크아웃을 기록하고 현재 상태를 표시합니다. 실행 위치 밖에서도 등록한
-체크아웃을 사용합니다. 명시적인 `--repo` 또는 `HARNESS_REPO`, 현재 디렉터리에서 찾은
-Harness 체크아웃, 등록된 기본값 순서로 선택합니다.
-
-기존 호스트에서 옮기는 경우에는 암호화 Vault, 해당 Vault의 age 키, 사용 중인 Source
-레지스트리를 준비합니다. `harness status`로 확인한 뒤 `harness apply --dry-run`과
-`harness apply`로 Runtime을 만들고 `harness provider connect NAME`으로 연결할 도구를
-선택합니다. Private Source는 새 호스트에서도 해당 저장소를 읽을 수 있어야 합니다.
-
-#### 새 Vault
-
-기존 설정 번들 디렉터리를 가져오거나 빈 Workspace로 시작합니다. 이미 Vault나
-Workspace가 존재하면 상태를 덮어쓰지 않고 안전하게 중단됩니다.
-
-초기화할 때 `~/.config/tonys-agent-harness/age.key`가 없으면 age 개인키를
-자동으로 생성합니다. 기존 키는 검증만 하고 덮어쓰지 않습니다. 이 키를 잃으면
-Vault를 복호화할 수 없으므로 Git, Nix, CI에는 넣지 말고 별도의 안전한 위치에
-백업하세요.
+Harness 체크아웃에서 시작합니다.
 
 ```sh
-harness config init /absolute/path/to/your-configs
-# 또는 빈 상태로 시작
-harness config init empty
+harness setup
+harness apply
 ```
+
+대화형 `setup`에서 가져올 번들 디렉터리 또는 `empty`를 선택합니다. `empty`를 선택하면
+Workspace에 유효한 Capability를 추가한 뒤 적용합니다. 사용할 Provider의 이름과 접근 범위를
+확인하면 해당 Harness 상태에 승인을 기록합니다. 이후 `apply`가 후보를 검증하고 승인된
+Provider의 링크를 동기화합니다. Provider는 해당 상태의 스킬 Runtime 전체를 읽을 수 있습니다.
+
+`setup`으로 등록한 체크아웃은 다른 디렉터리에서도 사용할 수 있습니다. 명시적인 `--repo` 또는
+`HARNESS_REPO`, 현재 디렉터리에서 찾은 체크아웃, 등록된 기본값 순으로 선택합니다.
+기존 호스트에서 옮길 때는 암호화 Vault, 해당 Vault의 age 키와 Source 레지스트리를 준비합니다.
+Private Source는 새 호스트에서도 해당 저장소를 읽을 수 있어야 합니다.
+
+비대화형 `setup`은 기본 체크아웃을 등록합니다. 자동화에서 Workspace를 초기화하려면
+`setup SOURCE` 또는 `setup empty`를 사용합니다. 기존 `config init SOURCE`의 즉시 배포 동작도
+사용할 수 있습니다. 초기화 후에는 해당 Vault의 age 키를 안전한 별도 위치에 백업하세요.
 
 ### 3. 일상적인 수정 및 배포
 
-편집 후 작업 공간이 열려 있습니다. 미리보기로 확인하고 별도로 적용합니다.
-
 ```sh
 harness edit skill/example
-harness apply --dry-run
 harness apply
 ```
+
+배포 전에 결과를 보고 싶으면 `apply --dry-run`을 실행합니다. `--verbose`는 충돌한 스킬 ID와
+Provider 경로를 보여줍니다. 이미 승인했지만 아직 관리 링크가 없는 Provider의 첫 연결을
+이번에만 미루려면 `apply --skip-provider NAME`을 사용합니다. 현재 Runtime을 가리키는 링크가
+있는 Provider의 접근 해제는 `provider disconnect NAME`에서 합니다.
 
 ### 새 스킬 작성
 
@@ -197,11 +190,11 @@ _(참고: 전역 Nix store는 건드리지 않으므로 시스템의 Nix 도구�
 | 명령 | 용도 |
 | --- | --- |
 | `harness` / `harness status [--format json]` | 상태와 다음 행동 확인 |
-| `harness setup [--repo PATH]` | 기본 체크아웃 등록 |
+| `harness setup [SOURCE\|empty] [--repo PATH]` | 체크아웃 등록, Workspace 준비, 대화형 Provider 승인 |
 | `harness config init PATH\|empty` | 새 Vault 초기화 |
 | `harness edit [kind/id]` / `harness edit --path` | 편집기 실행 또는 Workspace 경로 출력 |
 | `harness edit --apply [kind/id]` | 편집기 정상 종료 후 적용 |
-| `harness apply [--dry-run]` | 검증, 저장 및 배포 |
+| `harness apply [--dry-run] [--skip-provider NAME]` | 검증, 배포, 승인된 Provider 동기화 |
 | `harness graph [kind/id]` | 외부 Source를 포함한 활성 Runtime의 구성 관계 조회 |
 | `harness source status\|check\|pin` | 현재 핀 확인, 후보 조회, 검토한 SHA 저장 |
 | `harness provider status\|connect\|disconnect` | 접근 상태 확인, 승인 및 해제 |

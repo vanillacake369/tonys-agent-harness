@@ -4,7 +4,7 @@ stdout 'Vault present: false \| Workspace open: false \| Runtime present: false 
 stdout 'provider=claude status=DISABLED'
 stdout 'provider=codex status=DISABLED'
 stdout 'provider=kiro status=DISABLED'
-stdout 'Next: harness config init PATH or empty'
+stdout 'Next: harness setup'
 ! exists state
 ! exists vault
 ! exists config
@@ -28,7 +28,7 @@ stderr 'run harness setup --repo PATH'
 exec $HARNESS_BIN setup --repo $WORK/repo
 exists home/.config/tonys-agent-harness/default-checkout
 exec $HARNESS_BIN status --format json
-stdout '"next_action":"harness config init PATH or empty"'
+stdout '"next_action":"harness setup"'
 ! exists state
 ! exists vault
 ! exists config

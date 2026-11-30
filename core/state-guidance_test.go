@@ -9,12 +9,17 @@ func TestLifecycleGuidance(t *testing.T) {
 		runtimeDirectory bool
 		want             string
 	}{
-		{"new", StatusReport{}, false, "harness config init PATH or empty"},
+		{"new", StatusReport{}, false, "harness setup"},
 		{"lost vault", StatusReport{RuntimeExists: true}, true, "restore the existing encrypted Vault"},
 		{"missing key", StatusReport{ArchiveExists: true}, false, "restore the age key for this Vault"},
 		{"restore", StatusReport{ArchiveExists: true, KeyExists: true}, false, "harness apply"},
-		{"editing", StatusReport{ArchiveExists: true, KeyExists: true, WorkspaceExists: true}, true,
-			"harness apply --dry-run"},
+		{"editing", StatusReport{ArchiveExists: true, KeyExists: true, WorkspaceExists: true, RuntimeExists: true},
+			true, "harness apply --dry-run"},
+		{"another state owns the provider", StatusReport{ArchiveExists: true, KeyExists: true, RuntimeExists: true,
+			Providers: []ProviderStatus{{Name: "kiro", State: "MIGRATION_REQUIRED"}}}, true,
+			"disconnect kiro from the previous Harness state before connecting"},
+		{"approved provider conflict", StatusReport{ArchiveExists: true, KeyExists: true, RuntimeExists: true,
+			Providers: []ProviderStatus{{Name: "kiro", State: "CONFLICT"}}}, true, "harness apply --dry-run --verbose"},
 		{"connected", StatusReport{ArchiveExists: true, KeyExists: true, RuntimeExists: true,
 			Providers: []ProviderStatus{{Name: "codex", State: "CONNECTED"}}}, true, ""},
 	} {

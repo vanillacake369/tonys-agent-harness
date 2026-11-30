@@ -81,7 +81,7 @@
         bash ${./dev/core-scenario.sh} setup "$fixture" ${./provider/provider-catalog.json}
         bash ${./dev/core-scenario.sh} run ${self.packages.${system}.default}/bin/harness "$fixture" >status
         grep -F 'provider=codex status=DISABLED' status
-        grep -F 'Next: harness config init PATH or empty' status
+        grep -F 'Next: harness setup' status
         test ! -e "$fixture/state"
         test ! -e "$fixture/vault"
         test ! -e "$fixture/config"

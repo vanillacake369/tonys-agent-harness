@@ -1,12 +1,14 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rogpeppe/go-internal/testscript"
 )
@@ -180,5 +182,153 @@ func TestRuntimeGraphCLI(t *testing.T) {
 				t.Fatalf("expected %q: %v\n%s", tc.want, err, out)
 			}
 		})
+	}
+}
+
+func TestInteractiveSetupApprovesDefaultApply(t *testing.T) {
+	integrationOnly(t)
+	binary := coreScenarioBinary(t)
+	c := fixtureConfig(t)
+	t.Setenv("HOME", temp(t))
+	t.Setenv("HARNESS_REPO", c.repo)
+	t.Setenv("HARNESS_STATE", c.state)
+	t.Setenv("HARNESS_VAULT", c.archive)
+	c.key = filepath.Join(os.Getenv("HOME"), "test-keys", "age.key")
+	t.Setenv("HARNESS_AGE_KEY", c.key)
+
+	out, err := setupInTerminal(binary, "empty\nunknown\n", "")
+	if err == nil || !strings.Contains(string(out), "unknown provider") || exists(c.workspace) {
+		t.Fatalf("invalid provider did not stop setup: %v\n%s", err, out)
+	}
+	out, err = setupInTerminal(binary, "empty\nclaude kiro\n", "n\n")
+	must(t, err)
+	if exists(c.workspace) || exists(providerMarker(c, "claude")) || exists(c.key) {
+		t.Fatalf("cancelled setup changed state: %s", out)
+	}
+	out, err = setupInTerminal(binary, "empty\nclaude kiro\n", "y\n")
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if !exists(c.workspace) || exists(c.archive) || exists(c.runtime) {
+		t.Fatalf("setup did not prepare only the workspace: %s", out)
+	}
+	for _, name := range []string{"claude", "kiro"} {
+		approved, err := providerApproved(c, name)
+		must(t, err)
+		path, err := providerLink(c, name)
+		must(t, err)
+		if !approved || exists(path) {
+			t.Fatalf("%s approval or link was wrong after setup: %s", name, out)
+		}
+	}
+	if exists(providerMarker(c, "codex")) || !strings.Contains(string(out), "Next: harness apply") {
+		t.Fatalf("setup approved an unselected provider or omitted apply: %s", out)
+	}
+	out, err = setupInTerminal(binary, "\n", "")
+	if err != nil || !strings.Contains(string(out), "Already approved: claude kiro") {
+		t.Fatalf("reopened setup did not reuse approvals: %v\n%s", err, out)
+	}
+	put(t, filepath.Join(c.workspace, "skill/example/SKILL.md"),
+		"---\nname: example\ndescription: Synthetic fixture.\n---\n\nFixture.\n\n"+
+			"```json composition\n{\"requires\":[],\"hints\":[]}\n```\n")
+	out, err = exec.Command(binary, "apply").CombinedOutput()
+	if err != nil {
+		t.Fatalf("apply: %v\n%s", err, out)
+	}
+	for _, name := range []string{"claude", "kiro"} {
+		state, err := providerState(c, name)
+		must(t, err)
+		if state != providerConnected {
+			t.Fatalf("%s state = %s after default apply", name, state)
+		}
+	}
+}
+
+func setupInTerminal(binary string, input, confirm string) ([]byte, error) {
+	const script = `
+import errno, os, pty, subprocess, sys
+master, slave = pty.openpty()
+command = subprocess.Popen([sys.argv[1], "setup"], stdin=slave, stdout=slave, stderr=slave)
+os.close(slave)
+os.write(master, (sys.argv[2] + sys.argv[3]).encode())
+while True:
+    try:
+        chunk = os.read(master, 4096)
+    except OSError as error:
+        if error.errno != errno.EIO:
+            raise
+        break
+    if not chunk:
+        break
+    sys.stdout.buffer.write(chunk)
+os.close(master)
+sys.exit(command.wait())
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "python3", "-c", script, binary, input, confirm).CombinedOutput()
+}
+
+func TestApplyProviderDiagnosticsAndSkip(t *testing.T) {
+	integrationOnly(t)
+	binary := coreScenarioBinary(t)
+	c := fixtureConfig(t)
+	t.Setenv("HOME", temp(t))
+	t.Setenv("HARNESS_REPO", c.repo)
+	t.Setenv("HARNESS_STATE", c.state)
+	t.Setenv("HARNESS_VAULT", c.archive)
+	t.Setenv("HARNESS_AGE_KEY", filepath.Join(os.Getenv("HOME"), "test-keys", "age.key"))
+	run := func(want int, args ...string) string {
+		t.Helper()
+		out, err := exec.Command(binary, args...).CombinedOutput()
+		got := 0
+		if err != nil {
+			failure, ok := err.(*exec.ExitError)
+			if !ok {
+				t.Fatal(err)
+			}
+			got = failure.ExitCode()
+		}
+		if got != want {
+			t.Fatalf("%v exit = %d, want %d: %s", args, got, want, out)
+		}
+		return string(out)
+	}
+
+	run(0, "setup", "empty")
+	path, err := providerLink(c, "kiro")
+	must(t, err)
+	must(t, os.MkdirAll(path, 0700))
+	for _, id := range []string{"alpha", "beta"} {
+		put(t, filepath.Join(c.workspace, "skill", id, "SKILL.md"),
+			"---\nname: "+id+"\ndescription: Synthetic fixture.\n---\n\nFixture.\n\n"+
+				"```json composition\n{\"requires\":[],\"hints\":[]}\n```\n")
+		must(t, os.Symlink(filepath.Join(c.state, "synthetic-dead-target"), filepath.Join(path, id)))
+	}
+	output := run(0, "apply", "--dry-run", "--verbose", "--format", "json")
+	if !strings.Contains(output, `"provider_checks"`) || !strings.Contains(output, ".kiro/skills/alpha") {
+		t.Fatalf("preview omitted unapproved provider conflict: %s", output)
+	}
+	put(t, providerMarker(c, "kiro"), "approved\n")
+	output = run(1, "apply")
+	for _, want := range []string{".kiro/skills/alpha", ".kiro/skills/beta", "dangling", "vault"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %s in diagnostics: %s", want, output)
+		}
+	}
+	if exists(c.archive) || exists(c.runtime) || !exists(c.workspace) {
+		t.Fatal("provider preflight changed the deployment state")
+	}
+	output = run(0, "apply", "--skip-provider", "kiro")
+	if !strings.Contains(output, "SKIPPED") || !exists(providerMarker(c, "kiro")) || !exists(c.archive) {
+		t.Fatalf("apply did not defer only the selected provider: %s", output)
+	}
+	for _, id := range []string{"alpha", "beta"} {
+		must(t, os.Rename(filepath.Join(path, id), filepath.Join(c.state, "preserved-"+id)))
+	}
+	run(0, "apply")
+	output = run(1, "apply", "--skip-provider", "kiro")
+	if !strings.Contains(output, "provider disconnect kiro") || !providerOwned(c, filepath.Join(path, "alpha")) {
+		t.Fatalf("skip did not reject connected provider safely: %s", output)
 	}
 }
