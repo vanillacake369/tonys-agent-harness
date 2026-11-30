@@ -20,8 +20,8 @@
 | 성능 | 이전 점검에서 합성 86개 기본 그래프 중앙값 1.56초 | 같은 fixture에서 기존 기본 그래프와 새 Runtime 그래프 비교 | 단일 호스트에서 중앙값 90% 이상 단축. 노드·관계 일치 및 기본 조회 성능 함께 기록 |
 
 - Worktree 실행 파일은 `dev/worktree-create.sh`, 진입점은 `justfile`, 배치 규칙은 `AGENTS.md`에 둔다. `TestWorktreeCreate`는 합성 Git 저장소에서 실제 도구를 실행한다.
-- CLI는 명령에 따라 로컬 선언 또는 활성 Runtime을 선택한다. `core`는 활성 세대의 스키마 v3 그래프를 파싱하고 기존 필터·렌더러를 사용한다. `TestRuntimeGraphCLI`는 활성 그래프, 조회 오류, 상태 보존을 CLI에서 확인한다.
-- 배포 포맷과 Capability ID를 보존한다. 이 변경을 되돌릴 경우 기존 `config graph`로 조회한다.
+- CLI 그래프는 활성 Runtime만 조회한다. `core`는 활성 세대의 스키마 v3 그래프를 파싱하고 기존 필터·렌더러를 사용한다. `TestRuntimeGraphCLI`는 활성 그래프, 조회 오류, 상태 보존을 CLI에서 확인한다.
+- 배포 포맷과 Capability ID를 보존한다. 그래프는 활성 Runtime에 배포된 선언만 조회한다.
 
 ### M1 검증 결과
 
@@ -118,6 +118,29 @@ AFTER는 설계 검토와 Arena 선택 조건을 명확히 나눈 후보 목록�
 평가는 설명을 분류하는 실험이다. 실제 작업 성공률, 하위 에이전트 실행 비용, 사용자 Runtime 연결 성능은 미측정이다.
 Arena의 격리 후보 구조는 통과했다. 실제 위임 조건과 보조 스킬 의존성은 채택 전에 확인한다.
 `mcp-builder`는 사내 MCP 개발 과제가 생기면 그 입력을 기준으로 평가한다.
+
+## M6. 외부 Source import 호환
+
+- **AS-IS** — 고정된 Source의 각 Skill에 `phases`가 없으면 `apply` 후보 생성이 중단된다. 기존 Runtime에는
+  원본 Skill ID로 가져온 기록이 있다.
+- **TO-BE** — `phases`가 명시된 항목만 `skl-<phase>-<id>-<source>` 이름을 사용한다. 생략 항목은 원본 ID를
+  유지하고, 충돌은 덮어쓰기 없이 거부한다. Source revision pin은 변경하지 않는다.
+- **검증** — 누락 phase 회귀 테스트는 수정 전 실패, 수정 후 통과했다. `go test -mod=readonly ./...`,
+  `just verify`, `task core`가 macOS arm64에서 통과했다.
+- **실제 적용** — GitHub CLI의 `jhlim-vpplab` 인증으로 Source 접근을 확인했다. 처음에는 임시 credential helper를
+  사용했지만, 후속 개선에서 Source Git subprocess가 기존 helper 뒤에 `gh auth git-credential`을 fallback으로
+  추가하도록 바꿨다. dry-run은 변경 없음으로 계획했고 실제 `apply`는 `UP_TO_DATE`로 끝났다. 후속 `status`에서
+  Runtime과 Codex Provider 연결을 확인했다.
+
+## M7. 단일 활성 Runtime CLI
+
+- `config` 명령 그룹과 별도 Vault 초기화·Runtime purge API를 제거한다. 최초 설정은 `setup`, 저장과 복구는
+  `apply`가 담당한다.
+- `graph`는 활성 Runtime만 표시한다. dangling 관리 링크와 이전 `.next`는 다음 apply에서 교체하고,
+  관리되지 않거나 안전하지 않은 링크는 손대지 않고 실패한다.
+- Source와 Provider 그룹의 암묵적 status 별칭을 제거하고 `source status`, `provider status`만 유지한다.
+- Source Git fetch는 기존 credential helper 다음에 `gh auth git-credential`을 사용하며, 사용자 Git 설정을 수정하지 않는다.
+- 검증: `go test -mod=readonly ./...`, `just verify`, 실제 `apply --dry-run` 및 `apply`.
 
 ## 통합 검증 기록
 

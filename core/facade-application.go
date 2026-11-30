@@ -8,11 +8,9 @@ type Application struct{}
 func NewApplication() Application { return Application{} }
 
 func (Application) ReadStatus() (StatusReport, error)        { return ReadStatus() }
-func (Application) Init(source string) error                 { return Init(source) }
 func (Application) Edit(target string) error                 { return Edit(target) }
 func (Application) Reconcile(request ReconcileRequest) error { return Reconcile(request) }
 func (Application) Lock() error                              { return Lock() }
-func (Application) Purge() error                             { return Purge() }
 
 /*
 Application은 workspace 상태를 직접 보유하지 않고 기존 잠금·검증 경계에 위임한다.

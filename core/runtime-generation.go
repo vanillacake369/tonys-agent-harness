@@ -146,15 +146,36 @@ func toolProject(c config, target string) error {
 }
 
 func managedRuntimeLink(c config) (string, error) {
-	live := filepath.Join(c.runtime, "skills")
-	if !exists(live) {
+	return managedGenerationLink(c, "skills")
+}
+
+func activationLink(c config) (string, error) {
+	path, err := managedGenerationLink(c, ".next")
+	if err != nil || path == "" || !exists(path) {
+		return path, err
+	}
+	if err = privateDirCheck(path); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func managedGenerationLink(c config, name string) (string, error) {
+	link := filepath.Join(c.runtime, name)
+	if !exists(link) {
 		return "", nil
 	}
-	path, err := os.Readlink(live)
+	path, err := os.Readlink(link)
 	if err != nil {
+		if name == ".next" {
+			return "", errors.New("unmanaged runtime activation link")
+		}
 		return "", errors.New("unmanaged runtime link")
 	}
 	if filepath.Dir(path) != c.runtime || !strings.HasPrefix(filepath.Base(path), "generation-") {
+		if name == ".next" {
+			return "", errors.New("unsafe runtime activation link")
+		}
 		return "", errors.New("unsafe runtime link")
 	}
 	return path, nil
@@ -166,7 +187,7 @@ func livePath(c config) (string, error) {
 		return path, err
 	}
 	if !exists(path) {
-		return "", errors.New("dangling runtime generation; run harness config runtime reset then harness apply")
+		return "", nil
 	}
 	if err = privateDirCheck(path); err != nil {
 		return "", err
@@ -175,8 +196,8 @@ func livePath(c config) (string, error) {
 }
 
 /*
-후보 generation을 먼저 생성한 뒤 활성 링크를 원자적으로 교체한다.
-링크 교체 실패 시 기존 활성 세대를 보존하고 후보 평문을 정리한다.
+후보 generation을 먼저 만든 뒤 활성 링크를 원자적으로 교체한다.
+관리된 dangling 링크와 이전 .next만 정리하며, 알 수 없는 링크는 보존하고 실패한다.
 */
 func runtimeActivate(c config, target string) (resultErr error) {
 	if _, err := livePath(c); err != nil {
@@ -199,8 +220,14 @@ func runtimeActivate(c config, target string) (resultErr error) {
 			cleanupPath(&resultErr, generation)
 		}
 	}()
-	if exists(link) {
-		return errors.New("stale activation link; run harness config runtime reset after stopping agents")
+	stale, err := activationLink(c)
+	if err != nil {
+		return err
+	}
+	if stale != "" {
+		if err = os.Remove(link); err != nil {
+			return err
+		}
 	}
 	if err = os.Symlink(generation, link); err != nil {
 		return err
@@ -227,31 +254,6 @@ func runtimeCleanup(c config, keep string) error {
 		}
 	}
 	return nil
-}
-
-/*
-관리되는 임시 후보와 Runtime만 삭제한다.
-암호문, 편집본, 키 및 이관 백업은 삭제하지 않는다.
-*/
-func purge(c config) error {
-	if err := stageCleanup(c); err != nil {
-		return err
-	}
-	if !exists(c.runtime) {
-		return nil
-	}
-	if err := privateDir(c.runtime); err != nil {
-		return err
-	}
-	if _, err := managedRuntimeLink(c); err != nil {
-		return err
-	}
-	for _, name := range []string{"skills", ".next"} {
-		if err := os.Remove(filepath.Join(c.runtime, name)); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-	}
-	return runtimeCleanup(c, "")
 }
 
 // 상태 조회는 키 생성, 상태 바인딩, 디렉터리 생성 없이 실행한다.

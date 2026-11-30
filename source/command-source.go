@@ -12,7 +12,6 @@ import (
 func Command(application core.Application) *cobra.Command {
 	var cmd = &cobra.Command{Use: "source", Short: "Inspect and pin Git sources", Args: cobra.NoArgs}
 	var status = commandStatus(application)
-	cmd.RunE = status.RunE
 	cmd.AddCommand(status, commandCache(application), &cobra.Command{
 		Use: "check NAME", Short: "Inspect the remote candidate without changing its pin", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error { return application.UpdateSource(args[0], "") },

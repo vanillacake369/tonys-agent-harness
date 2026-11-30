@@ -132,6 +132,70 @@ func TestSetupRejectsExistingStateInsteadOfApplying(t *testing.T) {
 	}
 }
 
+func TestReconcileRepairsRuntimeAndPreservesUnsafeState(t *testing.T) {
+	integrationOnly(t)
+	for _, tool := range []string{"age-keygen", "sops"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip("missing " + tool)
+		}
+	}
+
+	c := fixtureConfig(t)
+	must(t, os.Remove(c.key))
+	c.key = filepath.Join(c.state, "test-keys", "age.key")
+	must(t, keyGenerate(c))
+	fixtureTree(t, c.workspace)
+	must(t, writeWorkspaceBase(c, "absent"))
+	must(t, reconcile(c, "sync"))
+	previous, err := livePath(c)
+	must(t, err)
+	if previous == "" {
+		t.Fatal("initial reconcile did not activate runtime")
+	}
+	archiveBefore, err := readRegular(c.archive)
+	must(t, err)
+	put(t, filepath.Join(c.runtime, ".next"), "unmanaged activation state")
+	err = reconcile(c, "sync")
+	if err == nil || !strings.Contains(err.Error(), "unmanaged runtime activation link") {
+		t.Fatalf("unmanaged activation state was accepted: %v", err)
+	}
+	stillLive, err := livePath(c)
+	must(t, err)
+	archiveAfterFailure, err := readRegular(c.archive)
+	must(t, err)
+	if stillLive != previous || !bytes.Equal(archiveBefore, archiveAfterFailure) ||
+		!exists(filepath.Join(c.runtime, ".next")) {
+		t.Fatal("rejected activation state changed managed data")
+	}
+	must(t, os.Remove(filepath.Join(c.runtime, ".next")))
+
+	link := filepath.Join(c.runtime, "skills")
+	must(t, os.Remove(link))
+	dangling := filepath.Join(c.runtime, "generation-missing")
+	must(t, os.Symlink(dangling, link))
+	must(t, reconcile(c, "plan"))
+	if live, err := livePath(c); err != nil || live != "" {
+		t.Fatalf("plan changed dangling runtime: live=%q err=%v", live, err)
+	}
+	archiveAfterPlan, err := readRegular(c.archive)
+	must(t, err)
+	if !bytes.Equal(archiveBefore, archiveAfterPlan) {
+		t.Fatal("plan changed the vault while runtime was dangling")
+	}
+
+	must(t, reconcile(c, "sync"))
+	repaired, err := livePath(c)
+	must(t, err)
+	if repaired == "" || repaired == previous || !exists(repaired) {
+		t.Fatalf("reconcile did not repair runtime: previous=%q repaired=%q", previous, repaired)
+	}
+	archiveAfterApply, err := readRegular(c.archive)
+	must(t, err)
+	if !bytes.Equal(archiveBefore, archiveAfterApply) {
+		t.Fatal("runtime repair changed the vault")
+	}
+}
+
 func TestDeploymentReportNamesOutcome(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

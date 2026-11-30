@@ -28,6 +28,12 @@ func TestProviderCompletionReadsCatalog(t *testing.T) {
 	}
 }
 
+func TestProviderGroupRequiresExplicitStatusCommand(t *testing.T) {
+	if Command(core.NewApplication()).RunE != nil {
+		t.Fatal("provider group duplicated the explicit status command")
+	}
+}
+
 func mustProviderTest(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {

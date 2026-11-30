@@ -67,26 +67,6 @@ func TestRuntimeGraphCLI(t *testing.T) {
 		return exec.Command(binary, args...).CombinedOutput()
 	}
 
-	t.Run("local declarations", func(t *testing.T) {
-		// 로컬 선언이 있고 활성 런타임은 없는 바인딩된 작업 공간을 준비한다.
-		c := configure(t)
-		must(t, bindState(c))
-		fixtureTree(t, c.workspace)
-
-		// 로컬 그래프를 요청한다.
-		out, err := run("config", "graph", "--format", "json")
-
-		// 로컬 선언만 반환한다.
-		if err != nil {
-			t.Fatalf("local graph: %v\n%s", err, out)
-		}
-		var local graphView
-		must(t, json.Unmarshal(out, &local))
-		if local.Scope != "local_desired" || len(local.Nodes) != 1 || local.Nodes[0].ID != "agent/reviewer" {
-			t.Fatalf("unexpected local graph: %s", out)
-		}
-	})
-
 	t.Run("no active runtime", func(t *testing.T) {
 		// 활성 런타임이 없는 새 상태 디렉터리를 준비한다.
 		c := configure(t)

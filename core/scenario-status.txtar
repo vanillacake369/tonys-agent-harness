@@ -40,18 +40,26 @@ stderr 'full reviewed revision required'
 exec $HARNESS_BIN source --help
 ! stdout 'update'
 
-# 최상위 도움말에 생명 주기 명령과 작성 명령 그룹을 표시한다.
+# 최상위 도움말은 지원하는 생명 주기 명령만 표시한다.
+exec $HARNESS_BIN --help
+stdout 'setup'
+stdout 'apply'
+stdout 'graph'
+! stdout 'config'
 exec $HARNESS_BIN edit --help
 stdout '--apply'
 exec $HARNESS_BIN skill new --help
 stdout 'new ID'
-exec $HARNESS_BIN config --help
-stdout 'graph'
-stdout 'init'
-stdout 'runtime'
-! stdout 'scaffold'
-! stdout 'workspace'
-! stdout 'apply'
+! exec $HARNESS_BIN config init empty
+stderr '^BLOCKED: unknown command "config" for "harness"'
+
+# Source와 Provider 그룹은 명시적인 status 하위 명령만 사용한다.
+exec $HARNESS_BIN source
+stdout 'Usage:'
+! stdout 'pinned='
+exec $HARNESS_BIN provider
+stdout 'Usage:'
+! stdout 'provider='
 
 -- repo/core/environment-public.txt --
 fixture marker

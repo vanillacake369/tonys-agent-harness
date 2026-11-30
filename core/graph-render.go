@@ -12,7 +12,7 @@ import (
 
 type graphOptions struct {
 	target, format, relation string
-	reverse, runtime         bool
+	reverse                  bool
 	depth                    int
 }
 type graphNode struct {
@@ -35,7 +35,7 @@ type graphView struct {
 
 type GraphRequest struct {
 	Target, Format, Relation string
-	Reverse, Runtime         bool
+	Reverse                  bool
 	Depth                    int // -1은 깊이 제한이 없음을 뜻한다.
 }
 
@@ -45,7 +45,7 @@ func graphRequest(req GraphRequest) (graphOptions, error) {
 	}
 	o := graphOptions{
 		target: req.Target, format: req.Format, relation: req.Relation,
-		reverse: req.Reverse, runtime: req.Runtime, depth: req.Depth,
+		reverse: req.Reverse, depth: req.Depth,
 	}
 	if req.Format != "tree" && req.Format != "json" && req.Format != "dot" {
 		return o, errors.New("unknown graph format")
@@ -67,44 +67,7 @@ func Graph(req GraphRequest, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if opts.runtime {
-		return graphReadRuntime(opts, w)
-	}
-	return withInitializedState(func(c config) error { return graphRead(c, opts, w) })
-}
-
-/*
-작업 공간 또는 암호문을 임시 복사해 현재 선언 그래프를 조회한다.
-외부 소스 갱신이나 runtime 활성화 없이 정리 오류까지 반환한다.
-*/
-func graphRead(c config, o graphOptions, w io.Writer) (resultErr error) {
-	if err := keyValidate(c); err != nil {
-		return err
-	}
-	stage, err := stageCreate(c)
-	if err != nil {
-		return err
-	}
-	defer cleanupPath(&resultErr, stage)
-	if err = prepareValidators(&c, stage); err != nil {
-		return err
-	}
-	root := filepath.Join(stage, "capability")
-	if _, err = materialize(c, root); err != nil {
-		return err
-	}
-	nodes, err := validate(c, root)
-	if err != nil {
-		return err
-	}
-	if err = catalogValidate(c, root); err != nil {
-		return err
-	}
-	view, err := graphBuild(nodes, o)
-	if err != nil {
-		return err
-	}
-	return graphRender(w, view, o)
+	return graphReadRuntime(opts, w)
 }
 
 /*
@@ -176,10 +139,7 @@ requires와 hints를 구분하고 원래 edge 방향을 보존한다.
 역방향 탐색은 도달 범위만 바꾸며 실행 순서를 의미하지 않는다.
 */
 func graphBuild(nodes map[string]node, o graphOptions) (graphView, error) {
-	v := graphView{Version: 1, Scope: "local_desired", Nodes: []graphNode{}, Edges: []graphEdge{}}
-	if o.runtime {
-		v.Scope = "active_runtime"
-	}
+	v := graphView{Version: 1, Scope: "active_runtime", Nodes: []graphNode{}, Edges: []graphEdge{}}
 	ids := make([]string, 0, len(nodes))
 	for id := range nodes {
 		ids = append(ids, id)
@@ -189,10 +149,8 @@ func graphBuild(nodes map[string]node, o graphOptions) (graphView, error) {
 		n := nodes[id]
 		from := n.Kind + "/" + id
 		entry := graphNode{ID: from, Kind: n.Kind}
-		if o.runtime {
-			entry.Origin = n.Origin
-			entry.Execution = n.Execution
-		}
+		entry.Origin = n.Origin
+		entry.Execution = n.Execution
 		v.Nodes = append(v.Nodes, entry)
 		v.Edges = append(v.Edges, graphEdges(nodes, from, n.Requires, "requires")...)
 		v.Edges = append(v.Edges, graphEdges(nodes, from, n.Hints, "hints")...)

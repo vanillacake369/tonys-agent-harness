@@ -35,7 +35,7 @@ func setup(c config, args []string) error {
 
 func setupPrepare(c config, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: harness config init SOURCE|empty")
+		return errors.New("usage: harness setup SOURCE|empty")
 	}
 	var alreadyInitialized = exists(c.archive) || exists(c.workspace)
 	if alreadyInitialized {
@@ -57,7 +57,7 @@ func setupPrepare(c config, args []string) error {
 // 최초 설정은 명시적인 디렉터리 또는 empty만 받는다.
 func setupInitialize(c config, args []string) error {
 	if len(args) != 1 {
-		return errors.New("run harness config init PATH or harness config init empty")
+		return errors.New("run harness setup SOURCE or harness setup empty")
 	}
 	var input = []string{"init"}
 	if args[0] != "empty" {
@@ -191,7 +191,7 @@ func reconcileWithOptions(c config, cmd string, quiet bool, req ReconcileRequest
 		return errors.New("unknown command")
 	}
 	if !exists(c.archive) && !exists(c.workspace) {
-		return errors.New("no capability initialized; run harness config init or restore missing vault")
+		return errors.New("no capability initialized; run harness setup or restore missing vault")
 	}
 	if err := keyValidate(c); err != nil {
 		return err
@@ -378,6 +378,10 @@ func deploy(c config, d deployment) error {
 	if err != nil {
 		return err
 	}
+	staleActivation, err := activationLink(c)
+	if err != nil {
+		return err
+	}
 	target := filepath.Join(d.stage, "bundle")
 	if err = runtimeBuild(c, d.root, target, d.nodes); err != nil {
 		return err
@@ -393,7 +397,7 @@ func deploy(c config, d deployment) error {
 			return err
 		}
 	}
-	drift := desired != actual
+	drift := desired != actual || staleActivation != ""
 	changes, err := runtimeDiff(live, target)
 	if err != nil {
 		return err
@@ -552,14 +556,6 @@ func targetValid(target string) bool {
 	return ok && slices.Contains([]string{"agent", "dag", "skill", "tool"}, kind) && idValid(id)
 }
 
-func Init(source string) error {
-	var args []string
-	if source != "" {
-		args = []string{source}
-	}
-	return withState(true, func(c config) error { return setup(c, args) })
-}
-
 func Edit(target string) error { return EditWorkspace(target, true) }
 
 func EditWorkspace(target string, apply bool) error {
@@ -591,8 +587,6 @@ func Lock() error {
 	return withInitializedState(func(c config) error { return reconcile(c, "lock") })
 }
 
-func Purge() error { return withState(false, purge) }
-
 // 초기화되지 않은 Vault에는 편집·계획·동기화가 상태를 생성하지 않는다.
 func withInitializedState(fn func(config) error) error {
 	c, err := loadConfig()
@@ -600,7 +594,7 @@ func withInitializedState(fn func(config) error) error {
 		return err
 	}
 	if !exists(c.archive) && !exists(c.workspace) {
-		return errors.New("no initialized capability; run harness config init")
+		return errors.New("no initialized capability; run harness setup SOURCE or harness setup empty")
 	}
 	return withState(false, fn)
 }

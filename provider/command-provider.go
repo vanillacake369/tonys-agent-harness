@@ -13,7 +13,6 @@ import (
 func Command(application core.Application) *cobra.Command {
 	var cmd = &cobra.Command{Use: "provider", Short: "Manage approved native provider links", Args: cobra.NoArgs}
 	var status = commandStatus(application)
-	cmd.RunE = status.RunE
 	cmd.AddCommand(status, &cobra.Command{
 		Use: "connect NAME", Short: "Approve provider access", Args: cobra.ExactArgs(1),
 		ValidArgsFunction: providerCompletion(application),

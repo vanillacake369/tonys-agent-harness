@@ -33,10 +33,6 @@ func TestRuntimeActivation(t *testing.T) {
 	if live == old || exists(old) {
 		t.Fatal("stale generation retained")
 	}
-	must(t, purge(c))
-	if exists(live) {
-		t.Fatal("purge retained plaintext")
-	}
 }
 
 func TestRuntimeBuildUsesCapabilityKind(t *testing.T) {
@@ -113,14 +109,26 @@ func TestRuntimeSkillInterfaceUsesCapabilityID(t *testing.T) {
 	}
 }
 
-func TestPurgeDanglingGeneration(t *testing.T) {
+func TestRuntimeActivationRepairsDanglingGeneration(t *testing.T) {
 	c := fixtureConfig(t)
 	must(t, privateDir(c.runtime))
 	link := filepath.Join(c.runtime, "skills")
 	must(t, os.Symlink(filepath.Join(c.runtime, "generation-missing"), link))
-	must(t, purge(c))
-	if exists(link) {
-		t.Fatal("purge retained dangling managed link")
+	if live, err := livePath(c); err != nil || live != "" {
+		t.Fatalf("dangling runtime should be repairable: live=%q err=%v", live, err)
+	}
+	candidate := filepath.Join(c.state, "candidate")
+	put(t, filepath.Join(candidate, "SKILL.md"), "candidate runtime")
+	must(t, runtimeActivate(c, candidate))
+	live, err := livePath(c)
+	must(t, err)
+	if live == "" || !exists(filepath.Join(live, "SKILL.md")) {
+		t.Fatal("apply did not replace the dangling active link")
+	}
+	resolved, err := os.Readlink(link)
+	must(t, err)
+	if resolved != live {
+		t.Fatalf("active link points to %q, want %q", resolved, live)
 	}
 }
 
@@ -147,5 +155,29 @@ func TestActivationFailurePreservesLive(t *testing.T) {
 	must(t, err)
 	if len(generations) != 1 || generations[0] != old {
 		t.Fatal("failed generation retained")
+	}
+}
+
+func TestRuntimeActivationRemovesStaleManagedNextLink(t *testing.T) {
+	c := fixtureConfig(t)
+	must(t, privateDir(c.runtime))
+	old := filepath.Join(c.runtime, "generation-old")
+	must(t, os.Mkdir(old, 0700))
+	must(t, os.Symlink(old, filepath.Join(c.runtime, "skills")))
+	orphan := filepath.Join(c.runtime, "generation-orphan")
+	must(t, os.Mkdir(orphan, 0700))
+	next := filepath.Join(c.runtime, ".next")
+	must(t, os.Symlink(orphan, next))
+	candidate := filepath.Join(c.state, "candidate")
+	put(t, filepath.Join(candidate, "SKILL.md"), "candidate runtime")
+
+	must(t, runtimeActivate(c, candidate))
+	live, err := livePath(c)
+	must(t, err)
+	if live == "" || live == old || !exists(filepath.Join(live, "SKILL.md")) {
+		t.Fatal("candidate runtime was not activated")
+	}
+	if exists(next) || exists(old) || exists(orphan) {
+		t.Fatal("stale activation state was retained")
 	}
 }

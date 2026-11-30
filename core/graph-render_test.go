@@ -56,7 +56,7 @@ func TestV17GraphRender(t *testing.T) {
 	must(t, graphRender(&b, view, opts))
 	var parsed graphView
 	must(t, json.Unmarshal(b.Bytes(), &parsed))
-	if parsed.Version != 1 || parsed.Scope != "local_desired" {
+	if parsed.Version != 1 || parsed.Scope != "active_runtime" {
 		t.Fatal("unexpected graph schema")
 	}
 	b.Reset()

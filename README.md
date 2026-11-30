@@ -105,8 +105,8 @@ Provider의 링크를 동기화합니다. Provider는 해당 상태의 스킬 Ru
 Private Source는 새 호스트에서도 해당 저장소를 읽을 수 있어야 합니다.
 
 비대화형 `setup`은 기본 체크아웃을 등록합니다. 자동화에서 Workspace를 초기화하려면
-`setup SOURCE` 또는 `setup empty`를 사용합니다. 기존 `config init SOURCE`의 즉시 배포 동작도
-사용할 수 있습니다. 초기화 후에는 해당 Vault의 age 키를 안전한 별도 위치에 백업하세요.
+`setup SOURCE` 또는 `setup empty`를 실행한 뒤 `apply`로 배포합니다. 초기화 후에는 해당 Vault의
+age 키를 안전한 별도 위치에 백업하세요.
 
 ### 3. 일상적인 수정 및 배포
 
@@ -191,7 +191,6 @@ _(참고: 전역 Nix store는 건드리지 않으므로 시스템의 Nix 도구�
 | --- | --- |
 | `harness` / `harness status [--format json]` | 상태와 다음 행동 확인 |
 | `harness setup [SOURCE\|empty] [--repo PATH]` | 체크아웃 등록, Workspace 준비, 대화형 Provider 승인 |
-| `harness config init PATH\|empty` | 새 Vault 초기화 |
 | `harness edit [kind/id]` / `harness edit --path` | 편집기 실행 또는 Workspace 경로 출력 |
 | `harness edit --apply [kind/id]` | 편집기 정상 종료 후 적용 |
 | `harness apply [--dry-run] [--skip-provider NAME]` | 검증, 배포, 승인된 Provider 동기화 |
@@ -203,12 +202,12 @@ _(참고: 전역 Nix store는 건드리지 않으므로 시스템의 Nix 도구�
 
 ### 고급 운영과 복구
 
-- `harness config graph [kind/id]`로 배포 전 로컬 선언의 구성 관계를 확인합니다.
 - `harness graph`는 Vault 키와 작업 잠금 없이 활성 Runtime을 읽습니다.
   `harness graph --format json`은 노드의 출처와 선언된 Tool 실행 조건을 표시합니다.
 - DAG의 `DAG.yaml` 단계별 `capabilities`는 그래프의 `hints`에 반영합니다. 같은 참조가 `requires`에 있으면
   해당 선언을 사용합니다. 공통 DAG 스키마는 빌드와 함께 제공되며 기존 DAG별 제약이 있으면 함께 검사합니다.
-- `config runtime reset`은 복구 전용입니다. Runtime 손상 시 사용 중인 Agent를 중지한 다음 실행하고 `harness apply`로 재구성합니다.
+- `harness apply`는 관리되는 Runtime의 dangling 활성 링크와 이전 후보 링크를 교체해 복구합니다.
+  알 수 없거나 안전하지 않은 링크는 보존하고 중단합니다.
 - `source cache prune --dry-run`으로 정리 대상을 보고, `source cache prune`으로 참조하지 않는 캐시를 삭제합니다.
 
 ### 외부 Git Source 관리
@@ -216,17 +215,18 @@ _(참고: 전역 Nix store는 건드리지 않으므로 시스템의 Nix 도구�
 후보 커밋을 확인한 뒤, 검증이 끝난 **전체 커밋 해시(Full SHA)**를 명시적으로 고정합니다.
 새 pin은 해당 커밋을 다시 가져와 선택 경로의 내용 digest를 레지스트리에 저장합니다.
 기존 pin은 읽을 수 있으며 다시 고정할 때 검토 digest가 기록됩니다.
-Git 인증 및 조직 SSO는 시스템의 credential helper에 위임합니다.
+기존 시스템 credential helper를 우선 사용하고, `gh`가 PATH에 있으면 Harness가 GitHub CLI 인증을
+fallback으로 사용합니다. Git 전역 설정을 수정할 필요는 없습니다.
 
-`source/registry-sources.json`의 `phases`에 원본 스킬 ID별로 `pre`, `mid`, `post` 중 하나를 지정합니다.
-Harness는 적용 후보의 디렉터리와 `SKILL.md`의 `name`을 `skl-<phase>-<원본 ID>-<Source 이름>`으로
-설정합니다. 예를 들어 `pstack`의 `unslop`은 Codex에서 `$skl-post-unslop-pstack`으로 호출합니다.
-전체 컬렉션은 모든 스킬의 phase를 지정해야 적용할 수 있습니다. 컬렉션에 `"select_by_phase": true`를
-설정하면 `phases`에 열거한 디렉터리만 고정 커밋에서 가져옵니다.
+`source/registry-sources.json`의 `phases`는 선택 사항입니다. 원본 스킬 ID에 `pre`, `mid`, `post`를
+지정하면 Harness가 적용 후보의 디렉터리와 `SKILL.md`의 `name`을
+`skl-<phase>-<원본 ID>-<Source 이름>`으로 설정합니다. 예를 들어 `pstack`의 `unslop`을 `post`로
+지정하면 Codex에서 `$skl-post-unslop-pstack`으로 호출합니다. 지정하지 않은 스킬은 원본 ID를 유지합니다.
+같은 ID가 이미 있으면 덮어쓰지 않고 충돌로 중단합니다. 컬렉션에 `"select_by_phase": true`를 설정하면
+`phases`에 열거한 디렉터리만 고정 커밋에서 가져옵니다.
 
 ```sh
 gh auth status
-gh auth setup-git
 
 harness source check SOURCE
 harness source pin SOURCE REVIEWED_FULL_SHA
@@ -262,8 +262,8 @@ harness provider disconnect codex
   등을 절대 임의로 실행하거나 설치하지 않습니다.
 - **안전한 롤백 보장:** 후보 검증에 실패하면 기존의 암호화 데이터(Ciphertext)와
   현재 활성화된 Runtime을 그대로 유지합니다.
-- **데이터 보존 복구:** `runtime reset`은 배포된 Runtime만 정리할 뿐, 원본
-  Vault나 Workspace, 암호화 키는 삭제하지 않습니다.
+- **Runtime 복구:** `apply`는 검증된 후보 Runtime을 만든 뒤 활성 링크를 교체합니다. 실패하면
+  기존 활성 Runtime과 Vault 데이터를 보존합니다.
 - **충돌 방지:** Provider 디렉터리에 충돌이나 외부 변경(drift)이 감지되면 사용자
   승인 없이 기존 파일을 덮어쓰지 않습니다.
 

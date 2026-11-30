@@ -5,8 +5,7 @@ cli/output-status.go
 cli/version-build.go
 cli/version.txt
 config/command-author.go
-config/command-config.go
-config/command-config_test.go
+config/command-lifecycle.go
 config/command-setup.go
 contract/git-evidence.json
 contract/git-evidence.schema.json

@@ -7,16 +7,6 @@ import (
 	"tonys-agent-harness/core"
 )
 
-/*
-Config 명령은 Capability와 Vault의 수명주기를 관리한다.
-파싱은 Cobra, 실행은 Core에서 처리한다.
-*/
-func Command(application core.Application) *cobra.Command {
-	var cmd = &cobra.Command{Use: "config", Short: "Manage capabilities and runtime", Args: cobra.NoArgs}
-	cmd.AddCommand(commandInit(application), commandGraph(application, false), commandRuntime(application))
-	return cmd
-}
-
 func LifecycleCommands(application core.Application) []*cobra.Command {
 	var path, apply bool
 	edit := &cobra.Command{
@@ -34,7 +24,7 @@ func LifecycleCommands(application core.Application) []*cobra.Command {
 	edit.Flags().BoolVar(&path, "path", false, "Print the workspace path for external editing")
 	edit.Flags().BoolVar(&apply, "apply", false, "Save and deploy when the editor exits successfully")
 	edit.MarkFlagsMutuallyExclusive("path", "apply")
-	return []*cobra.Command{commandSetup(application), edit, commandApply(application), commandGraph(application, true)}
+	return []*cobra.Command{commandSetup(application), edit, commandApply(application), commandGraph(application)}
 }
 
 func formatValidate(value string, allowed ...string) error {
@@ -42,11 +32,6 @@ func formatValidate(value string, allowed ...string) error {
 		return errors.New("invalid output format")
 	}
 	return nil
-}
-
-func commandInit(application core.Application) *cobra.Command {
-	return &cobra.Command{Use: "init SOURCE|empty", Short: "Initialize explicitly", Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error { return application.Init(argFirst(args)) }}
 }
 
 func argFirst(args []string) string {
@@ -72,24 +57,10 @@ func commandApply(application core.Application) *cobra.Command {
 	return cmd
 }
 
-func commandRuntime(application core.Application) *cobra.Command {
-	var cmd = &cobra.Command{Use: "runtime", Short: "Manage the activated runtime", Args: cobra.NoArgs}
-	cmd.AddCommand(commandReset(application))
-	return cmd
-}
-
-func commandReset(application core.Application) *cobra.Command {
-	return &cobra.Command{Use: "reset", Short: "Remove the managed runtime", Args: cobra.NoArgs,
-		RunE: func(_ *cobra.Command, _ []string) error { return application.Purge() }}
-}
-
-func commandGraph(application core.Application, runtime bool) *cobra.Command {
-	var req = core.GraphRequest{Runtime: runtime}
-	short := "Inspect local capability declarations"
-	if runtime {
-		short = "Inspect the active runtime graph"
-	}
-	var cmd = &cobra.Command{Use: "graph [kind/id]", Short: short, Args: cobra.MaximumNArgs(1)}
+func commandGraph(application core.Application) *cobra.Command {
+	var req core.GraphRequest
+	var cmd = &cobra.Command{Use: "graph [kind/id]", Short: "Inspect the active runtime graph",
+		Args: cobra.MaximumNArgs(1)}
 	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
 		if err := formatValidate(req.Format, "tree", "dot", "json"); err != nil {
 			return err

@@ -140,7 +140,7 @@ def main():
                 "HARNESS_VAULT": str(case / "vault.enc"),
                 "HARNESS_AGE_KEY": str(case / "age.key"),
             }
-            invoke(binaries[0], ["config", "init", bundle], env)
+            invoke(binaries[0], ["setup", bundle], env)
             invoke(binaries[0], ["apply"], env)
             providers = ("claude", "kiro") if args.providers == 2 else ()
             for name in providers:
