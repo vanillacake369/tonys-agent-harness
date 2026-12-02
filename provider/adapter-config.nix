@@ -1,6 +1,21 @@
 let
   catalog = builtins.fromJSON (builtins.readFile ./provider-catalog.json);
   servers = catalog.mcp_servers;
+  claude = builtins.filter (provider: provider.name == "claude") catalog.providers;
+  settings = (builtins.head claude).settings or null;
+  validClaudePreference = name: let
+    value = settings.${name};
+  in
+    if name == "editorMode"
+    then value == "vim" || value == "normal"
+    else if name == "spinnerTipsEnabled"
+    then builtins.isBool value
+    else if name == "vimInsertModeRemaps"
+    then
+      builtins.isAttrs value
+      && builtins.all (pair: builtins.match "[ -~]{2}" pair != null && value.${pair} == "<Esc>")
+      (builtins.attrNames value)
+    else false;
   codex =
     builtins.concatStringsSep "\n" (
       ["[tui]"]
@@ -35,5 +50,11 @@ in {
     })
     catalog.providers
   );
+  settings =
+    if builtins.all (provider: builtins.isString (provider.name or null) && provider.name != "") catalog.providers
+    && builtins.length claude == 1 && builtins.isAttrs settings
+    && builtins.all validClaudePreference (builtins.attrNames settings)
+    then settings
+    else throw "Invalid Claude settings declaration";
   plugins = catalog.plugins;
 }

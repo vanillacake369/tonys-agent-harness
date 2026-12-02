@@ -12,7 +12,12 @@
       "adapter": "claude-http",
       "fragment_file": "mcp.json",
       "name": "claude",
-      "skills_path": ".claude/skills"
+      "skills_path": ".claude/skills",
+      "settings": {
+        "editorMode": "vim",
+        "spinnerTipsEnabled": false,
+        "vimInsertModeRemaps": { "jj": "<Esc>" }
+      }
     },
     {
       "adapter": "codex-toml",

@@ -28,7 +28,6 @@ core/graph-render.go
 core/graph-render_test.go
 core/metadata-validate.py
 core/provider-claude.go
-core/provider-claude-legacy.go
 core/provider-claude_test.go
 core/provider-link.go
 core/provider-link_test.go

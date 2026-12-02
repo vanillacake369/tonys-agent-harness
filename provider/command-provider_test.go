@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,5 +39,25 @@ func mustProviderTest(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConfigureClaudePreviewLeavesMissingProfileAbsent(t *testing.T) {
+	t.Setenv("HARNESS_REPO", "..")
+	root := filepath.Join(t.TempDir(), "missing-profile")
+	t.Setenv("CLAUDE_CONFIG_DIR", root)
+	cmd := Command(core.NewApplication())
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetErr(&output)
+	cmd.SetArgs([]string{"configure", "claude", "--dry-run"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "PLANNED") || !strings.Contains(output.String(), "editorMode") {
+		t.Fatalf("unexpected plan: %q", output.String())
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Fatal("preview created the profile")
 	}
 }

@@ -107,6 +107,7 @@
       in
         {
           default = package pkgs;
+          claude-settings-fragment = pkgs.writeText "settings.json" (builtins.toJSON adapters.settings);
           plugin-plan = pkgs.writeText "plugin-plan.json" (builtins.toJSON adapters.plugins);
         }
         // fragmentPackages

@@ -10,6 +10,7 @@ import (
 )
 
 func TestClaudeTerminalArguments(t *testing.T) {
+	t.Setenv("HARNESS_REPO", t.TempDir())
 	forwarded := []string{"--permission-mode", "plan", "--continue"}
 	args, err := claudeTerminalArgs("/opt/agent's tools/harness", forwarded)
 	mustProviderTest(t, err)

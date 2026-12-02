@@ -1,16 +1,20 @@
 package provider
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
+	"strings"
 	"syscall"
 	"tonys-agent-harness/core"
 
 	"github.com/spf13/cobra"
 )
+
+//go:embed provider-catalog.json
+var legacyClaudeCatalog []byte
 
 func commandClaude() *cobra.Command {
 	return &cobra.Command{
@@ -33,45 +37,40 @@ func commandClaudeStatusLine() *cobra.Command {
 }
 
 func commandConfigure(application core.Application) *cobra.Command {
-	return &cobra.Command{
+	var preview bool
+	cmd := &cobra.Command{
 		Use:       "configure claude",
-		Short:     "Set up terminal preferences for native Claude Code sessions",
+		Short:     "Apply or preview Claude Code user settings",
 		ValidArgs: []string{"claude"},
 		Args:      cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
-		RunE:      func(cmd *cobra.Command, _ []string) error { return configureClaude(cmd, application) },
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return configureClaude(cmd, application, preview)
+		},
 	}
+	cmd.Flags().BoolVar(&preview, "dry-run", false, "Preview setting keys without writing")
+	return cmd
 }
 
-func configureClaude(cmd *cobra.Command, application core.Application) error {
-	harness, err := stableHarnessPath()
-	if err != nil {
-		return err
+func configureClaude(cmd *cobra.Command, application core.Application, preview bool) error {
+	result, err := application.ConfigureClaude(preview)
+	out := cmd.OutOrStdout()
+	if result.Backup != "" {
+		defer fmt.Fprintln(out, "Backup:", result.Backup)
 	}
-	result, err := application.ConfigureClaude(harness)
-	if err != nil && !result.Changed {
+	if err != nil {
 		return err
 	}
 	state := "UP_TO_DATE"
-	if result.Changed {
+	if result.Changed && preview {
+		state = "PLANNED"
+	} else if result.Changed {
 		state = "CONFIGURED"
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), state+": "+result.Path)
-	if result.Backup != "" {
-		fmt.Fprintln(cmd.OutOrStdout(), "Backup: "+result.Backup)
+	fmt.Fprintln(out, state+": "+result.Path)
+	if len(result.Keys) != 0 {
+		fmt.Fprintln(out, "Settings:", strings.Join(result.Keys, ", "))
 	}
-	return err
-}
-
-/*
-Claude는 이 경로를 다음 세션에서도 호출한다. 설치 래퍼의 경로를 저장해
-Nix 세대 경로가 바뀌어도 현재 Harness 실행 파일을 사용한다.
-*/
-func stableHarnessPath() (string, error) {
-	path, err := exec.LookPath(os.Args[0])
-	if err != nil {
-		return "", err
-	}
-	return filepath.Abs(path)
+	return nil
 }
 
 /*
@@ -95,7 +94,11 @@ func launchClaude(args []string) error {
 }
 
 func claudeTerminalArgs(harness string, args []string) ([]string, error) {
-	settings, err := json.Marshal(core.ClaudeTerminalSettings(harness))
+	declaration, err := core.ClaudeTerminalSettings(legacyClaudeCatalog, harness)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := json.Marshal(declaration)
 	if err != nil {
 		return nil, err
 	}
