@@ -54,11 +54,10 @@ harness status
 
 > [!NOTE]
 >
-> **참고:** GitHub Release에서 Linux/macOS(amd64/arm64)용 단일 바이너리도 받을
-> 수 있습니다. 단, 이 바이너리에는 `sops`, `age`, `git`, `gh` 및 검증용 셸
-> 도구가 포함되어 있지 않으므로 시스템 `PATH`에 직접 설치해야 합니다. 재현
-> 가능한 환경이 필요하면 위의 Nix 빌드를 권장합니다. _(v0 버전대는 아직 하위
-> 호환성을 보장하지 않습니다.)_
+> **참고:** GitHub Release의 Linux/macOS(amd64/arm64) 패키지에는 Harness와
+> Claude 상태줄 렌더러가 들어 있습니다. `sops`, `age`, `git`, `gh`와 검증용 셸
+> 도구는 시스템 `PATH`에서 제공해야 합니다. 이 도구까지 함께 구성하려면 위의
+> Nix 빌드를 사용하세요. _(v0 버전대에서는 하위 호환성이 바뀔 수 있습니다.)_
 
 #### GitHub Release 바이너리 설치
 
@@ -67,7 +66,7 @@ macOS/Linux의 amd64와 arm64를 지원합니다. [Releases](https://github.com/
 GitHub CLI(`gh`)가 필요합니다.
 
 ```sh
-tag=v0.0.3
+tag=v0.0.4
 gh release download "$tag" --repo vanillacake369/tonys-agent-harness --pattern install.sh &&
   sh install.sh --version "$tag"
 export PATH="$HOME/.local/bin:$PATH"
@@ -78,7 +77,7 @@ harness --version
 `~/.local/bin`에 `harness`를 설치합니다. `--bin-dir DIR`로 경로를 바꿀 수 있습니다.
 checkout에서 `just install`을 실행하면 현재 checkout을 빌드해 설치합니다.
 최신 GitHub Release를 설치하려면 `just install-release`, 특정 버전은
-`just install v0.0.3`를 실행하세요. 설치 경로를 바꾸려면 `just install --bin-dir DIR`을
+`just install v0.0.4`를 실행하세요. 설치 경로를 바꾸려면 `just install --bin-dir DIR`을
 사용할 수 있습니다.
 
 셸 자동완성은 `harness completion`으로 설치합니다. 기본값은 `$SHELL`이며,
@@ -368,8 +367,8 @@ _(이미 게시된 태그와 빌드 산출물은 덮어쓰지 않으며, 수정 
 
 ```sh
 just verify
-git tag -a v0.0.3 -m "v0.0.3"
-git push origin main v0.0.3
+git tag -a v0.0.4 -m "v0.0.4"
+git push origin main v0.0.4
 ```
 
 ## License
