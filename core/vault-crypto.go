@@ -319,7 +319,11 @@ func decrypt(c config, root string) error {
 }
 
 // 같은 파일시스템에서 검증된 결과를 교체한다. 기존 링크는 덮어쓰지 않는다.
-func atomicWrite(path string, data []byte) (resultErr error) {
+func atomicWrite(path string, data []byte) error {
+	return atomicWriteChecked(path, data, nil)
+}
+
+func atomicWriteChecked(path string, data []byte, beforeRename func() error) (resultErr error) {
 	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		return err
@@ -347,6 +351,11 @@ func atomicWrite(path string, data []byte) (resultErr error) {
 	}
 	if closeErr != nil {
 		return closeErr
+	}
+	if beforeRename != nil {
+		if err = beforeRename(); err != nil {
+			return err
+		}
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
 		return err

@@ -197,6 +197,8 @@ _(참고: 전역 Nix store는 건드리지 않으므로 시스템의 Nix 도구�
 | `harness graph [kind/id]` | 외부 Source를 포함한 활성 Runtime의 구성 관계 조회 |
 | `harness source status\|check\|pin` | 현재 핀 확인, 후보 조회, 검토한 SHA 저장 |
 | `harness provider status\|connect\|disconnect` | 접근 상태 확인, 승인 및 해제 |
+| `harness provider configure claude` | Claude Code 사용자 설정에 터미널 프리셋 적용 |
+| `harness provider claude [CLAUDE_ARGS...]` | Harness의 터미널 설정으로 Claude Code 실행 |
 | `harness skill new ID --output DIR` / `harness skill validate DIR` | 스킬 초안 작성 및 단독 검증 |
 | `harness completion [bash\|zsh\|fish]` | 셸 자동완성 설치 |
 
@@ -247,6 +249,33 @@ harness provider status
 harness provider connect codex
 harness provider disconnect codex
 ```
+
+### Claude Code 터미널 설정
+
+Harness를 설치한 뒤 Claude Code 사용자 설정에 터미널 프리셋을 적용합니다.
+
+```sh
+just install
+harness provider configure claude
+claude
+```
+
+상태줄에는 모델과 추론 강도, 컨텍스트 사용량, 현재 저장소나 디렉터리, Git 브랜치와 worktree가 표시됩니다.
+구독 사용량이 제공되면 5시간과 7일 한도 사용률도 표시됩니다. 프롬프트에서는 `i`로 INSERT,
+`Esc` 또는 `jj`로 NORMAL에 들어갑니다. 작업 중 표시되는 팁은 숨깁니다.
+
+`configure`는 `~/.claude/settings.json`에 터미널 설정만 병합하고, 변경 전에 원본을 백업합니다.
+이전 파일 도구의 와일드카드 허용 규칙 6개와 사라진 기존 서브에이전트 상태줄 참조도 정리합니다.
+다른 권한·훅·환경 변수는 보존합니다. `CLAUDE_CONFIG_DIR`을 지정한 경우 해당 디렉터리를 사용합니다.
+이후 세션은 `claude`로 시작합니다. Claude가 상태줄을 갱신할 때 설치 경로의 Harness가 렌더링합니다.
+이전 Harness가 설치한 Python 상태줄은 원본과 일치할 때 `.statusline.py.harness-legacy`로 옮깁니다.
+한 세션에만 프리셋을 적용하려면 `harness provider claude`를 사용할 수 있습니다.
+[설정 우선순위](https://code.claude.com/docs/en/settings) · [Vim 키](https://code.claude.com/docs/en/interactive-mode#vim-editor-mode) ·
+[상태줄 데이터](https://code.claude.com/docs/en/statusline)
+
+이전 Home Manager 구성에서 전환한 뒤 `PostToolUse:Bash hook failed`가 나타나면 `/hooks`에서 등록 출처를
+확인하세요. `~/.claude/settings.json`에 예전 `~/.claude/hooks/*.sh` 경로가 남아 있다면, 파일을 백업한 뒤
+실제로 사라진 스크립트를 가리키는 항목만 정리합니다. [Claude Code 훅 문제 해결](https://code.claude.com/docs/en/hooks-guide#hook-error-in-output)
 
 ## Security & Safety
 

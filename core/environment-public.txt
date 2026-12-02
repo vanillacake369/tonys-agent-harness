@@ -13,6 +13,7 @@ contract/local-access.json
 core/capability-bundle_test.go
 core/capability-validate.go
 core/capability-validate_test.go
+core/claude-statusline.go
 core/cli-blackbox_test.go
 core/config-reconcile.go
 core/config-reconcile_test.go
@@ -26,6 +27,9 @@ core/fixture-common_test.go
 core/graph-render.go
 core/graph-render_test.go
 core/metadata-validate.py
+core/provider-claude.go
+core/provider-claude-legacy.go
+core/provider-claude_test.go
 core/provider-link.go
 core/provider-link_test.go
 core/provider-plan.go
@@ -70,6 +74,8 @@ go.mod
 go.sum
 main.go
 provider/adapter-config.nix
+provider/claude-terminal_test.go
+provider/command-claude.go
 provider/command-provider.go
 provider/command-provider_test.go
 provider/module-home-manager.nix

@@ -21,8 +21,11 @@ func (Application) Connect(name string) error                           { return
 func (Application) Disconnect(name string) error                        { return Disconnect(name) }
 func (Application) ReadProviders(name string) ([]ProviderStatus, error) { return ReadProviders(name) }
 func (Application) ProviderNames() ([]string, error)                    { return ProviderNames() }
-func (Application) UpdateSource(name, revision string) error            { return UpdateSource(name, revision) }
-func (Application) ReadSources() ([]SourceStatus, error)                { return ReadSources() }
+func (Application) ConfigureClaude(harness string) (ClaudeSettingsResult, error) {
+	return ConfigureClaude(harness)
+}
+func (Application) UpdateSource(name, revision string) error { return UpdateSource(name, revision) }
+func (Application) ReadSources() ([]SourceStatus, error)     { return ReadSources() }
 func (Application) PruneSourceCache(plan bool) (SourceCachePruneResult, error) {
 	return PruneSourceCache(plan)
 }
