@@ -11,9 +11,12 @@ import (
 )
 
 func Command(application core.Application) *cobra.Command {
-	var cmd = &cobra.Command{Use: "provider", Short: "Manage provider links and preferences", Args: cobra.NoArgs}
+	var cmd = &cobra.Command{
+		Use: "provider [command]", Short: "Manage provider links", Args: cobra.NoArgs,
+		Run: func(cmd *cobra.Command, _ []string) { cmd.HelpFunc()(cmd, nil) },
+	}
 	var status = commandStatus(application)
-	cmd.AddCommand(status, commandConfigure(application), commandClaude(), commandClaudeStatusLine(), &cobra.Command{
+	cmd.AddCommand(status, &cobra.Command{
 		Use: "connect NAME", Short: "Approve provider access", Args: cobra.ExactArgs(1),
 		ValidArgsFunction: providerCompletion(application),
 		RunE:              func(_ *cobra.Command, args []string) error { return application.Connect(args[0]) },

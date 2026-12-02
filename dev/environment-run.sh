@@ -40,7 +40,7 @@ while IFS= read -r file || [[ -n "$file" ]]; do
     flake.nix | flake.lock | go.mod | go.sum | main.go | core/environment-public.txt) ;;
     core/*.go | core/*.sh | core/*.txtar | core/dag-contract.schema.json | core/metadata-validate.py | \
         cli/*.go | cli/*.txt | config/*.go | \
-        source/*.go) ;;
+        source/*.go | statusline/*.go | claude-statusline/*.go) ;;
     provider/*.go | provider/*.nix | provider/*.json | dev/*.bats | dev/*.go | dev/*.sh | dev/*.justfile | dev/*.nix | \
         dev/vendor-hash.txt | contract/*.json) ;;
     *)

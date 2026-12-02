@@ -1,9 +1,11 @@
 package core
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 )
 
@@ -14,13 +16,16 @@ type SetupProvider struct {
 }
 
 type SetupDetails struct {
-	Repository  string
-	NeedsSource bool
-	Providers   []SetupProvider
-	state       string
-	archive     string
-	key         string
-	status      setupStatus
+	Repository    string
+	NeedsSource   bool
+	Providers     []SetupProvider
+	ClaudeProfile string
+	ClaudeCurrent string
+	claude        claudeSelection
+	state         string
+	archive       string
+	key           string
+	status        setupStatus
 }
 
 type setupStatus struct {
@@ -28,9 +33,11 @@ type setupStatus struct {
 }
 
 type SetupRequest struct {
-	Details SetupDetails
-	Source  string
-	Approve []string
+	Details      SetupDetails
+	Source       string
+	Approve      []string
+	ClaudeChoice string
+	ClaudeLegacy string
 }
 
 func (Application) SetupDetails() (SetupDetails, error) {
@@ -55,6 +62,15 @@ func readSetupDetails(c config) (SetupDetails, error) {
 		status: setupStatus{report.ArchiveExists, report.WorkspaceExists, exists(c.runtime),
 			report.KeyExists, report.LegacyPlaintext},
 	}
+	details.ClaudeProfile, err = claudeProfilePath()
+	if err != nil {
+		return SetupDetails{}, err
+	}
+	details.claude, err = readClaudeSelection(c)
+	if err != nil {
+		return SetupDetails{}, err
+	}
+	details.ClaudeCurrent = details.claude.Profile
 	details.NeedsSource = !details.status.archive && !details.status.workspace &&
 		!details.status.runtime && !details.status.legacy
 	for _, provider := range providers {
@@ -78,7 +94,7 @@ func readSetupDetails(c config) (SetupDetails, error) {
 사용자 입력을 기다리는 동안 잠금을 잡지 않으므로 기록 직전에 다시 검증한다.
 */
 func (Application) ConfigureSetup(req SetupRequest) error {
-	if req.Source == "" && len(req.Approve) == 0 {
+	if req.Source == "" && len(req.Approve) == 0 && req.ClaudeChoice == "" {
 		return SetupRepository()
 	}
 	return withState(false, func(c config) error {
@@ -90,6 +106,10 @@ func (Application) ConfigureSetup(req SetupRequest) error {
 			return errors.New("setup state changed while waiting for input; run harness setup again")
 		}
 		if err = validateSetupApproval(details, req); err != nil {
+			return err
+		}
+		nextClaude, err := setupClaudeSelection(c, details, req)
+		if err != nil {
 			return err
 		}
 		if req.Source != "" {
@@ -105,14 +125,49 @@ func (Application) ConfigureSetup(req SetupRequest) error {
 		if err = registerRepository(c); err != nil {
 			return fmt.Errorf("checkout registration failed; retry harness setup: %s", PublicError(err))
 		}
-		return recordSetupApprovals(c, details.Providers, req.Approve)
+		if err = recordSetupApprovals(c, details.Providers, req.Approve); err != nil {
+			return err
+		}
+		if nextClaude == details.claude {
+			return nil
+		}
+		return writeClaudeSelection(c, nextClaude)
 	})
 }
 
 func (d SetupDetails) matches(previous SetupDetails) bool {
 	return d.Repository == previous.Repository && d.state == previous.state &&
 		d.archive == previous.archive && d.key == previous.key &&
-		d.status == previous.status && slices.Equal(d.Providers, previous.Providers)
+		d.status == previous.status && d.ClaudeProfile == previous.ClaudeProfile &&
+		d.claude == previous.claude && slices.Equal(d.Providers, previous.Providers)
+}
+
+func setupClaudeSelection(c config, details SetupDetails, req SetupRequest) (claudeSelection, error) {
+	switch req.ClaudeChoice {
+	case "":
+		return details.claude, nil
+	case "disable":
+		return claudeSelection{}, nil
+	case "enable":
+		next, err := chooseClaudeProfile(c, details.ClaudeProfile, req.ClaudeLegacy)
+		if next.Profile == details.claude.Profile && next.Legacy == "" {
+			next.Legacy = details.claude.Legacy
+		}
+		return next, err
+	}
+	return claudeSelection{}, errors.New("unknown Claude settings choice")
+}
+
+func writeClaudeSelection(c config, selection claudeSelection) error {
+	path := filepath.Join(c.state, "claude-settings.json")
+	if selection.Profile == "" {
+		return os.Remove(path)
+	}
+	data, err := json.Marshal(selection)
+	if err != nil {
+		return err
+	}
+	return atomicWrite(path, append(data, '\n'))
 }
 
 func validateSetupApproval(d SetupDetails, req SetupRequest) error {

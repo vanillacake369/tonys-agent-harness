@@ -1,3 +1,5 @@
+claude-statusline/command_test.go
+claude-statusline/main.go
 cli/command-completion.go
 cli/command-root.go
 cli/command-root_test.go
@@ -13,7 +15,6 @@ contract/local-access.json
 core/capability-bundle_test.go
 core/capability-validate.go
 core/capability-validate_test.go
-core/claude-statusline.go
 core/cli-blackbox_test.go
 core/config-reconcile.go
 core/config-reconcile_test.go
@@ -31,7 +32,12 @@ core/provider-claude.go
 core/provider-claude_test.go
 core/provider-link.go
 core/provider-link_test.go
+core/provider-outport-write.go
+core/provider-outport.go
+core/provider-outport_test.go
 core/provider-plan.go
+core/provider-renderer.go
+core/provider-renderer_test.go
 core/runtime-generation.go
 core/runtime-generation_test.go
 core/scenario-status.txtar
@@ -43,8 +49,8 @@ core/skill-validate_test.sh
 core/source-reconcile.go
 core/source-reconcile_test.go
 core/state-config.go
-core/state-guidance_test.go
 core/state-config_test.go
+core/state-guidance_test.go
 core/state-operation.go
 core/terminal-darwin.go
 core/terminal-linux.go
@@ -74,11 +80,11 @@ go.sum
 main.go
 provider/adapter-config.nix
 provider/adapter-config_test.go
-provider/claude-terminal_test.go
-provider/command-claude.go
 provider/command-provider.go
 provider/command-provider_test.go
 provider/module-home-manager.nix
 provider/provider-catalog.json
 source/command-source.go
 source/command-source_test.go
+statusline/claude-render.go
+statusline/claude-render_test.go

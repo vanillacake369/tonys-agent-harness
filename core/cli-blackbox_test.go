@@ -185,7 +185,7 @@ func TestInteractiveSetupApprovesDefaultApply(t *testing.T) {
 	if exists(c.workspace) || exists(providerMarker(c, "claude")) || exists(c.key) {
 		t.Fatalf("cancelled setup changed state: %s", out)
 	}
-	out, err = setupInTerminal(binary, "empty\nclaude kiro\n", "y\n")
+	out, err = setupInTerminal(binary, "empty\nclaude kiro\n", "y\n\n")
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
@@ -204,7 +204,7 @@ func TestInteractiveSetupApprovesDefaultApply(t *testing.T) {
 	if exists(providerMarker(c, "codex")) || !strings.Contains(string(out), "Next: harness apply") {
 		t.Fatalf("setup approved an unselected provider or omitted apply: %s", out)
 	}
-	out, err = setupInTerminal(binary, "\n", "")
+	out, err = setupInTerminal(binary, "\n", "\n")
 	if err != nil || !strings.Contains(string(out), "Already approved: claude kiro") {
 		t.Fatalf("reopened setup did not reuse approvals: %v\n%s", err, out)
 	}

@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,22 +41,21 @@ func mustProviderTest(t *testing.T, err error) {
 	}
 }
 
-func TestConfigureClaudePreviewLeavesMissingProfileAbsent(t *testing.T) {
-	t.Setenv("HARNESS_REPO", "..")
-	root := filepath.Join(t.TempDir(), "missing-profile")
-	t.Setenv("CLAUDE_CONFIG_DIR", root)
-	cmd := Command(core.NewApplication())
-	var output bytes.Buffer
-	cmd.SetOut(&output)
-	cmd.SetErr(&output)
-	cmd.SetArgs([]string{"configure", "claude", "--dry-run"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
+func TestProviderOnlyRegistersLinkCommands(t *testing.T) {
+	var names []string
+	for _, command := range Command(core.NewApplication()).Commands() {
+		names = append(names, command.Name())
 	}
-	if !strings.Contains(output.String(), "PLANNED") || !strings.Contains(output.String(), "editorMode") {
-		t.Fatalf("unexpected plan: %q", output.String())
+	if got := strings.Join(names, ","); got != "connect,disconnect,status" {
+		t.Fatalf("unexpected provider subcommands: %s", got)
 	}
-	if _, err := os.Stat(root); !os.IsNotExist(err) {
-		t.Fatal("preview created the profile")
+}
+
+func TestProviderRejectsUnknownCommands(t *testing.T) {
+	root := &cobra.Command{Use: "harness", SilenceUsage: true, SilenceErrors: true}
+	root.AddCommand(Command(core.NewApplication()))
+	root.SetArgs([]string{"provider", "claude-statusline"})
+	if err := root.Execute(); err == nil || !strings.Contains(err.Error(), "unknown command") {
+		t.Fatalf("unregistered provider subcommand was accepted: %v", err)
 	}
 }

@@ -3,10 +3,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 action=${1:-check}
 module=${2:-all}
-packages=(. ./core ./cli ./config ./source ./provider ./dev)
+packages=(. ./core ./cli ./config ./source ./provider ./dev ./statusline ./claude-statusline)
 case "$module" in
   all) ;;
-  core|cli|config|source|provider|dev) packages=("./$module") ;;
+  core|cli|config|source|provider|dev|statusline|claude-statusline) packages=("./$module") ;;
   *) echo 'unknown test module' >&2; exit 2 ;;
 esac
 for tool in go gitleaks; do command -v "$tool" >/dev/null || exit 1; done

@@ -190,15 +190,13 @@ _(참고: 전역 Nix store는 건드리지 않으므로 시스템의 Nix 도구�
 | 명령 | 용도 |
 | --- | --- |
 | `harness` / `harness status [--format json]` | 상태와 다음 행동 확인 |
-| `harness setup [SOURCE\|empty] [--repo PATH]` | 체크아웃 등록, Workspace 준비, 대화형 Provider 승인 |
+| `harness setup [SOURCE\|empty] [--repo PATH]` | 체크아웃 등록, Workspace 준비, 대화형 Provider 및 Claude 프로필 선택 |
 | `harness edit [kind/id]` / `harness edit --path` | 편집기 실행 또는 Workspace 경로 출력 |
 | `harness edit --apply [kind/id]` | 편집기 정상 종료 후 적용 |
 | `harness apply [--dry-run] [--skip-provider NAME]` | 검증, 배포, 승인된 Provider 동기화 |
 | `harness graph [kind/id]` | 외부 Source를 포함한 활성 Runtime의 구성 관계 조회 |
 | `harness source status\|check\|pin` | 현재 핀 확인, 후보 조회, 검토한 SHA 저장 |
 | `harness provider status\|connect\|disconnect` | 접근 상태 확인, 승인 및 해제 |
-| `harness provider configure claude` | Claude Code 사용자 설정에 터미널 프리셋 적용 |
-| `harness provider claude [CLAUDE_ARGS...]` | Harness의 터미널 설정으로 Claude Code 실행 |
 | `harness skill new ID --output DIR` / `harness skill validate DIR` | 스킬 초안 작성 및 단독 검증 |
 | `harness completion [bash\|zsh\|fish]` | 셸 자동완성 설치 |
 
@@ -268,25 +266,37 @@ harness provider disconnect codex
 
 ### Claude Code 터미널 설정
 
-Harness 카탈로그의 Claude 터미널 설정은 Nix의 `claude-settings-fragment`에서 `settings.json`으로
-내보냅니다. 체크아웃에서 실행하거나 `--repo PATH`로 체크아웃을 지정해 사용자 파일에 적용할 수 있습니다.
+대화형 `harness setup`에서 `~/.claude` 또는 `CLAUDE_CONFIG_DIR`의 정확한 경로를 확인해
+Claude 설정 관리를 선택합니다. Runtime 스킬 접근 승인도 같은 화면에서 별도로 고릅니다. Enter는
+기존 선택을 유지하고, `disable`은 이후 설정 배치를 중지합니다.
 
 ```sh
-harness provider configure claude --dry-run
-harness provider configure claude
+harness setup
+harness apply --dry-run --verbose
+harness apply
 claude
 ```
 
-`configure`는 Vim 입력 모드, INSERT 모드의 `jj` 매핑, 작업 중 팁 설정을
-`~/.claude/settings.json`에 병합합니다. `CLAUDE_CONFIG_DIR`이 지정돼 있으면 해당 경로를 사용합니다.
-미리보기는 변경 키만 표시합니다. 실제 변경 전에는 원본을 백업하고, 이미 같은 값이면 파일을 다시 쓰지 않습니다.
-기존 권한·훅·환경 변수와 두 상태줄 설정을 보존합니다. 프로젝트 또는 관리 설정이 사용자 설정보다 우선할 수 있습니다.
-[설정 우선순위](https://code.claude.com/docs/en/settings#settings-precedence) ·
-[Vim 매핑](https://code.claude.com/docs/en/settings-reference#viminsertmoderemaps)
-
-기존 `statusLine.command`가 Harness를 가리키면 Claude는 상태줄을 갱신할 때 계속 Harness를 호출합니다.
-직접 실행에서 이 호출을 없애려면 사용자 설정에서 기존 항목을 제거하거나 독립 스크립트로 바꿉니다.
+`apply`는 Vim 입력 모드, INSERT의 `jj` 매핑, 스피너 팁, 상태줄 실행 명령을 관리합니다. 독립
+상태줄 실행 파일을 프로필 안에 먼저 배치하고, 설정 변경이 있을 때 기존 파일을 백업한 뒤 교체합니다.
+이미 일치하는 프로필은 파일을 다시 쓰지 않습니다. 권한·훅·환경·MCP·`subagentStatusLine`과 사용자
+설정의 다른 상태줄 필드는 보존됩니다. 사용자 상태줄 명령과 충돌하면 해당 명령을 보존하고 중단합니다.
+프로젝트 또는 관리 설정이 사용자 설정보다 우선할 수 있습니다. [설정 우선순위](https://code.claude.com/docs/en/settings#settings-precedence) ·
+[Vim 매핑](https://code.claude.com/docs/en/settings-reference#viminsertmoderemaps) ·
 [상태줄 설정](https://code.claude.com/docs/en/statusline)
+
+사용자 설정이 이전 Harness 실행 파일을 호출한다면 해당 설치를 유지한 채 전환 빌드로 먼저
+미리보기와 적용을 실행하고 기본 `claude`에서 상태줄을 확인합니다. 이전 실행 파일이 다른
+위치에 있으면 `harness setup --claude-legacy-harness /absolute/path/to/harness`로 그 경로를 확인합니다.
+전환 빌드를 건너뛰었다면 이전 설치를 복구한 후 이 절차를 실행합니다. 되돌릴 때는 적용 백업과
+현재 값을 비교해 Harness가 바꾼 필드만 되돌리고, 이후 사용자 편집은 보존합니다. 이전 명령을
+복원하기 전에 해당 명령을 지원하는 실행 파일을 복구합니다.
+
+스킬 연결의 기본 위치는 `~/.claude/skills`, `~/.codex/skills`, `~/.kiro/skills`입니다.
+`CLAUDE_CONFIG_DIR`과 `CODEX_HOME`은 Provider 설정 위치 재정의에 사용할 수 있습니다.
+별도 프로필에서 스킬을 쓸 때는 해당 앱이 읽는 경로를 확인합니다. 설정 위치를 바꿔도 기존 Harness 링크는
+기본 위치에 있습니다. [Claude 설정 경로](https://code.claude.com/docs/en/settings) ·
+[Codex 스킬 위치](https://learn.chatgpt.com/docs/build-skills) · [Kiro 설정 범위](https://kiro.dev/docs/cli/chat/configuration/)
 
 이전 Home Manager 구성에서 전환한 뒤 `PostToolUse:Bash hook failed`가 나타나면 `/hooks`에서 등록 출처를
 확인하세요. `~/.claude/settings.json`에 예전 `~/.claude/hooks/*.sh` 경로가 남아 있다면, 파일을 백업한 뒤

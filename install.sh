@@ -43,9 +43,11 @@ case "$(uname -m)" in
 esac
 
 staged=''
+staged_asset=''
 work=$(mktemp -d)
 cleanup() {
   if [ -n "$staged" ]; then rm -f "$staged"; fi
+  if [ -n "$staged_asset" ]; then rm -f "$staged_asset"; fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -70,12 +72,16 @@ case "$expected" in
   ''|*[!0123456789abcdef]*) fail "missing or invalid checksum for $archive" ;;
 esac
 [ "${#expected}" -eq 64 ] || fail "invalid checksum for $archive"
-if command -v sha256sum >/dev/null 2>&1; then
-  actual=$(sha256sum < "$work/$archive")
-else
-  command -v shasum >/dev/null 2>&1 || fail 'install sha256sum or shasum'
-  actual=$(shasum -a 256 < "$work/$archive")
-fi
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum < "$1"
+  else
+    command -v shasum >/dev/null 2>&1 || fail 'install sha256sum or shasum'
+    shasum -a 256 < "$1"
+  fi
+}
+
+actual=$(sha256 "$work/$archive")
 [ "${actual%% *}" = "$expected" ] || fail "checksum mismatch for $archive"
 
 # 검증을 마친 바이너리를 설치 디렉터리에서 준비한 후 교체한다.
@@ -89,6 +95,33 @@ staged=$(mktemp "$bin_dir/.harness.XXXXXXXX")
 tar -xOzf "$work/$archive" "${archive%.tar.gz}/harness" > "$staged"
 [ -s "$staged" ] || fail "archive did not contain a harness binary"
 chmod 0755 "$staged"
+
+# 이전 단일 바이너리는 바인딩이 없다. 새 바이너리는 정확히 짝이 맞는 부속 파일을 요구한다.
+binding=$(LC_ALL=C grep -aoE 'harness-statusline-sha256=[0-9a-f]{64}' "$staged" | sort -u)
+if [ -n "$binding" ]; then
+  digest=${binding#harness-statusline-sha256=}
+  [ "${#digest}" -eq 64 ] || fail 'invalid renderer binding'
+  assets="$bin_dir/.harness-assets"
+  [ ! -L "$assets" ] || fail 'renderer asset directory is a symlink'
+  [ ! -L "$assets/$digest" ] || fail 'renderer digest directory is a symlink'
+  mkdir -p "$assets/$digest"
+  asset="$assets/$digest/claude-statusline"
+  staged_asset=$(mktemp "$assets/$digest/.claude-statusline.XXXXXXXX")
+  entry="${archive%.tar.gz}/.harness-assets/$digest/claude-statusline"
+  tar -xOzf "$work/$archive" "$entry" > "$staged_asset" || fail 'archive renderer missing'
+  actual=$(sha256 "$staged_asset")
+  [ "${actual%% *}" = "$digest" ] || fail 'renderer checksum mismatch'
+  if [ -L "$asset" ] || { [ -e "$asset" ] && [ ! -f "$asset" ]; }; then
+    fail 'renderer asset path is occupied'
+  fi
+  if [ -e "$asset" ]; then
+    actual=$(sha256 "$asset")
+    [ "${actual%% *}" = "$digest" ] && [ -x "$asset" ] || fail 'installed renderer asset is damaged'
+  else
+    chmod 0755 "$staged_asset"
+    mv -f "$staged_asset" "$asset"
+  fi
+fi
 mv -f "$staged" "$destination"
 staged=''
 printf 'Installed %s at %s\n' "$archive" "$destination"

@@ -1,4 +1,4 @@
-package core
+package statusline
 
 import (
 	"context"
@@ -46,7 +46,7 @@ type claudeStatus struct {
 	} `json:"vim"`
 }
 
-func RenderClaudeStatusLine(input io.Reader, output io.Writer) error {
+func Render(input io.Reader, output io.Writer) error {
 	var status *claudeStatus
 	if err := json.NewDecoder(input).Decode(&status); err != nil || status == nil {
 		return errors.New("invalid Claude Code status line input")
@@ -129,6 +129,7 @@ func claudeGitBranch(directory string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	command := exec.CommandContext(ctx, "git", "-C", directory, "symbolic-ref", "--quiet", "--short", "HEAD")
+	command.WaitDelay = 50 * time.Millisecond
 	branch, err := command.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {

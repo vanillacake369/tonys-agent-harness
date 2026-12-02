@@ -64,10 +64,19 @@
         vendorHash = nixpkgs.lib.removeSuffix "\n" (builtins.readFile ./dev/vendor-hash.txt);
         # 전체 회귀 테스트는 just verify에서 실제 암호화 도구로 한 번 실행한다.
         doCheck = false;
-        subPackages = ["."];
+        subPackages = ["claude-statusline"];
+        # renderer 바이트를 해시한 뒤 fixup이 그 파일을 다시 strip하지 않게 한다.
+        dontStrip = true;
+        ldflags = ["-s" "-w"];
         nativeBuildInputs = [pkgs.makeWrapper];
         postInstall = ''
-          mv $out/bin/tonys-agent-harness $out/bin/harness
+          digest=$(sha256sum "$out/bin/claude-statusline")
+          digest=${"$"}{digest%% *}
+          assets="$out/bin/.harness-assets/$digest"
+          mkdir -p "$assets"
+          mv "$out/bin/claude-statusline" "$assets/"
+          binding="-X tonys-agent-harness/core.rendererPackageBinding=harness-statusline-sha256=$digest"
+          go build -trimpath -ldflags "-s -w $binding" -o "$out/bin/harness" .
           wrapProgram $out/bin/harness --prefix PATH : ${pkgs.lib.makeBinPath (runtimeTools pkgs)}
         '';
       };

@@ -52,7 +52,7 @@ func goFiles(t *testing.T) []string {
 	t.Helper()
 	var result []string
 	for _, pattern := range []string{"../*.go", "../core/*.go", "../cli/*.go", "../config/*.go",
-		"../source/*.go", "../provider/*.go", "../dev/*.go"} {
+		"../source/*.go", "../provider/*.go", "../dev/*.go", "../statusline/*.go", "../claude-statusline/*.go"} {
 		files, err := filepath.Glob(pattern)
 		must(t, err)
 		result = append(result, files...)
@@ -64,6 +64,7 @@ func sourceWidthPatterns() []string {
 	return []string{
 		"../*.go", "../*.nix", "../justfile", "../core/*.go", "../core/*.sh",
 		"../cli/*.go", "../config/*.go", "../source/*.go", "../source/*.nix",
+		"../statusline/*.go", "../claude-statusline/*.go",
 		"../provider/*.go", "../provider/*.nix", "../dev/*.go", "../dev/*.sh", "../dev/*.justfile",
 	}
 }
@@ -180,7 +181,8 @@ func (v controlDepth) Visit(n ast.Node) ast.Visitor {
 
 // 직접 관리하는 Go 코드만 평탄하게 유지한다. 공개 fixture의 패키지 구조는 예외다.
 func TestArchitectureLayout(t *testing.T) {
-	for _, name := range []string{"core", "cli", "config", "source", "provider", "dev"} {
+	for _, name := range []string{"core", "cli", "config", "source", "provider", "dev",
+		"statusline", "claude-statusline"} {
 		entries, err := os.ReadDir(filepath.Join("..", name))
 		must(t, err)
 		for _, entry := range entries {

@@ -325,7 +325,11 @@ func atomicWrite(path string, data []byte) error {
 
 var errAtomicWriteDurability = errors.New("file replaced; directory durability is uncertain")
 
-func atomicWriteChecked(path string, data []byte, beforeRename func() error) (resultErr error) {
+func atomicWriteChecked(path string, data []byte, beforeRename func() error) error {
+	return atomicWriteModeChecked(path, data, 0600, beforeRename)
+}
+
+func atomicWriteModeChecked(path string, data []byte, mode os.FileMode, beforeRename func() error) (resultErr error) {
 	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		return err
@@ -343,6 +347,9 @@ func atomicWriteChecked(path string, data []byte, beforeRename func() error) (re
 		return err
 	}
 	defer cleanupPath(&resultErr, f.Name())
+	if err = f.Chmod(mode); err != nil {
+		return errors.Join(err, f.Close())
+	}
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()

@@ -14,11 +14,15 @@ import (
 )
 
 func commandSetup(application core.Application) *cobra.Command {
-	return &cobra.Command{
+	var previousHarness string
+	setup := &cobra.Command{
 		Use: "setup [SOURCE|empty]", Short: "Register a checkout and choose providers", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			source := argFirst(args)
 			interactive := core.SetupTerminal()
+			if !interactive && previousHarness != "" {
+				return errors.New("--claude-legacy-harness requires interactive profile approval")
+			}
 			if !interactive && source == "" {
 				if err := application.SetupRepository(); err != nil {
 					return err
@@ -29,7 +33,7 @@ func commandSetup(application core.Application) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			req := core.SetupRequest{Details: details, Source: source}
+			req := core.SetupRequest{Details: details, Source: source, ClaudeLegacy: previousHarness}
 			if interactive {
 				ok, err := promptSetup(cmd, &req)
 				if err != nil || !ok {
@@ -45,6 +49,8 @@ func commandSetup(application core.Application) *cobra.Command {
 			return cli.RenderStatus(application)
 		},
 	}
+	setup.Flags().StringVar(&previousHarness, "claude-legacy-harness", "", "Previous absolute Harness callback path")
+	return setup
 }
 
 func promptSetup(cmd *cobra.Command, req *core.SetupRequest) (bool, error) {
@@ -60,6 +66,14 @@ func promptSetup(cmd *cobra.Command, req *core.SetupRequest) (bool, error) {
 	if req.Details.NeedsSource && req.Source == "" {
 		return true, nil
 	}
+	ok, err := promptSkillApproval(input, output, req)
+	if err != nil || !ok {
+		return ok, err
+	}
+	return promptClaudeApproval(input, output, req)
+}
+
+func promptSkillApproval(input *bufio.Reader, output io.Writer, req *core.SetupRequest) (bool, error) {
 	names, err := promptProviderNames(input, output, req.Details.Providers)
 	if err != nil || len(names) == 0 {
 		return setupInputResult(err)
@@ -75,6 +89,32 @@ func promptSetup(cmd *cobra.Command, req *core.SetupRequest) (bool, error) {
 		return false, nil
 	}
 	req.Approve = names
+	return true, nil
+}
+
+func promptClaudeApproval(input *bufio.Reader, output io.Writer, req *core.SetupRequest) (bool, error) {
+	if req.Details.ClaudeCurrent != "" {
+		fmt.Fprintln(output, "Current managed Claude profile:", req.Details.ClaudeCurrent)
+	}
+	fmt.Fprintln(output, "Claude settings target:", req.Details.ClaudeProfile)
+	if req.ClaudeLegacy != "" {
+		fmt.Fprintln(output, "Previous Harness executable:", req.ClaudeLegacy)
+	}
+	fmt.Fprintln(output, "Apply can manage editorMode, vimInsertModeRemaps.jj, spinnerTipsEnabled, "+
+		"statusLine.type, statusLine.command, statusLine.hideVimModeIndicator, and the renderer file.")
+	answer, err := setupInput(input, output, "Manage this profile? [y/disable/Enter to keep current]: ")
+	if err != nil {
+		return setupInputResult(err)
+	}
+	switch strings.ToLower(answer) {
+	case "", "n", "no":
+	case "y", "yes":
+		req.ClaudeChoice = "enable"
+	case "disable":
+		req.ClaudeChoice = "disable"
+	default:
+		return false, errors.New("enter y, disable, or press Enter to keep the current Claude settings choice")
+	}
 	return true, nil
 }
 

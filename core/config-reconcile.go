@@ -354,6 +354,7 @@ type deployment struct {
 	skipProviders                               []string
 	providerChecks                              []providerCheck
 	providerTargets                             []providerTarget
+	settings                                    providerSettingsResult
 }
 
 func archiveChanged(c config, path string, after []byte) (bool, error) {
@@ -409,6 +410,13 @@ func deploy(c config, d deployment) error {
 	}
 	d.providersChanged = plan.changed
 	d.providerChecks, d.providerTargets = plan.checks, plan.targets
+	native, err := planClaudeOutport(c, d.skipProviders)
+	d.settings = native.result
+	if err != nil {
+		d.settings.Result, d.settings.Reason = "BLOCKED", PublicError(err)
+		return errors.Join(deploymentReport(d, drift, changes), fmt.Errorf("Claude settings preflight: %w", err))
+	}
+
 	if d.plan {
 		return deploymentReport(d, drift, changes)
 	}
@@ -424,13 +432,35 @@ func deploy(c config, d deployment) error {
 		err = runtimeCleanup(c, live)
 	}
 	if err != nil {
-		return fmt.Errorf("vault phase completed; runtime activation or cleanup incomplete: %s; retry harness apply",
-			PublicError(err))
+		failure := fmt.Errorf("vault phase completed; runtime activation or cleanup incomplete: %s; "+
+			"retry harness apply", PublicError(err))
+		return deploymentSettingsDeferred(d, drift, changes, "runtime", failure)
 	}
 	if err = providerReconcile(c, plan.targets); err != nil {
-		return fmt.Errorf("runtime committed; %s", PublicError(err))
+		failure := fmt.Errorf("runtime committed; %s", PublicError(err))
+		return deploymentSettingsDeferred(d, drift, changes, "provider links", failure)
 	}
+	if err = native.apply(c); err != nil {
+		d.settings = native.result
+		if d.settings.Result != "RENDERER_READY" {
+			d.settings.Result = "INCOMPLETE"
+		}
+		d.settings.Reason = PublicError(err)
+		reportErr := deploymentReport(d, drift, changes)
+		return errors.Join(reportErr, fmt.Errorf("vault, runtime and provider link phases completed; "+
+			"Claude settings phase incomplete: %s; retry harness apply", PublicError(err)))
+	}
+	d.settings = native.result
 	return deploymentReport(d, drift, changes)
+}
+
+func deploymentSettingsDeferred(d deployment, drift bool, changes changeSet, phase string, cause error) error {
+	if d.settings.Name == "" || d.settings.Result == "SKIPPED" {
+		return cause
+	}
+	d.settings.Result = "DEFERRED"
+	d.settings.Reason = phase + " phase incomplete"
+	return errors.Join(deploymentReport(d, drift, changes), cause)
 }
 
 // apply는 열린 편집본도 명시적으로 저장하고 배포한다.
@@ -486,9 +516,14 @@ func deploymentReport(d deployment, drift bool, changes changeSet) error {
 
 func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.Writer) error {
 	var outcome = "UP_TO_DATE"
-	if d.plan {
+	switch {
+	case d.settings.Result == "BLOCKED":
+		outcome = "BLOCKED"
+	case d.settings.Result == "INCOMPLETE" || d.settings.Result == "RENDERER_READY" || d.settings.Result == "DEFERRED":
+		outcome = "INCOMPLETE"
+	case d.plan:
 		outcome = "PLANNED"
-	} else if d.changed || drift || d.providersChanged {
+	case d.changed || drift || d.providersChanged || d.settings.Result == "APPLIED":
 		outcome = "APPLIED"
 	}
 	if !d.jsonOutput {
@@ -514,6 +549,9 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 	if len(d.providerChecks) != 0 {
 		report["provider_checks"] = providerReportRows(d)
 	}
+	if d.settings.Name != "" {
+		report["provider_settings"] = []providerSettingsResult{d.settings}
+	}
 	return json.NewEncoder(output).Encode(report)
 }
 
@@ -525,7 +563,17 @@ func writeProviderReport(output io.Writer, d deployment) {
 			fmt.Fprintln(output, row.diagnostic())
 		}
 	}
-	if d.plan {
+	if d.settings.Name != "" {
+		fmt.Fprintf(output, "provider_settings=%s result=%s profile=%q keys=%s\n",
+			d.settings.Name, d.settings.Result, d.settings.Profile, strings.Join(d.settings.Keys, ","))
+		if d.settings.Backup != "" {
+			fmt.Fprintf(output, "Backup: %s\n", d.settings.Backup)
+		}
+		if d.settings.Reason != "" {
+			fmt.Fprintln(output, d.settings.Reason)
+		}
+	}
+	if d.plan || d.settings.Result == "BLOCKED" || d.settings.Result == "DEFERRED" {
 		return
 	}
 	for _, target := range d.providerTargets {
