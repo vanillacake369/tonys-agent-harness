@@ -85,6 +85,9 @@ if [[ $action == build ]]; then
 fi
 if [[ $action == check || $action == core ]]; then
     nix flake check --no-update-lock-file "path:$public"
+    nix build --no-link --no-update-lock-file \
+        "path:$public#claude-settings-fragment" "path:$public#claude-config-fragment" \
+        "path:$public#codex-config-fragment" "path:$public#kiro-config-fragment"
 fi
 nix develop --no-update-lock-file "path:$public" -c bash -c '
   cd "$1" || exit 1

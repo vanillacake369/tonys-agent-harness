@@ -3,7 +3,9 @@
 
 import argparse
 from collections import Counter
+import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shlex
@@ -32,8 +34,61 @@ def fixture(root, count):
     return bundle
 
 
+PROVIDERS = ("claude", "codex", "kiro")
+
+
 def invoke(binary, args, env):
-    return subprocess.check_output([binary, *args], env=env)
+    return subprocess.check_output([binary, *args], env=env, timeout=90)
+
+
+def file_state(path):
+    stat = path.stat()
+    return (stat.st_ino, stat.st_mtime_ns, hashlib.sha256(path.read_bytes()).digest())
+
+
+def fixture_state(env, providers, count):
+    state = Path(env["HARNESS_STATE"])
+    home = Path(env["HOME"])
+    skills = state / "runtime" / "skills"
+    active = skills.resolve(strict=True)
+    active_link = (skills.lstat().st_ino, skills.readlink())
+    ids = {f"audit-skill-{index}" for index in range(count)}
+    approvals = sorted(state.glob("provider-*"))
+    if {path.name for path in approvals} != {f"provider-{name}" for name in providers}:
+        raise ValueError("unexpected Provider approvals")
+    links = []
+    for name in PROVIDERS:
+        directory = home / f".{name}" / "skills"
+        if directory.is_symlink() or directory.exists() != (name in providers):
+            raise ValueError(f"unexpected skills directory for {name}")
+        entries = sorted(directory.iterdir()) if name in providers else []
+        if {entry.name for entry in entries} != (ids if name in providers else set()):
+            raise ValueError(f"unexpected skill links for {name}")
+        for entry in entries:
+            target = entry.readlink()
+            if target != skills / entry.name or not (entry / "SKILL.md").is_file():
+                raise ValueError(f"wrong skill link for {name}")
+            links.append((entry.lstat().st_ino, target))
+    files = [(path.relative_to(active), file_state(path)) for path in sorted(active.rglob("*")) if path.is_file()]
+    return (file_state(Path(env["HARNESS_VAULT"])), (active, active_link), files, [file_state(path) for path in approvals], links)
+
+
+def prepare(binary, case, checkout, count, providers):
+    bundle = fixture(case, count)
+    home = case / "home"
+    home.mkdir(mode=0o700)
+    env = os.environ | {
+        "HOME": str(home),
+        "HARNESS_REPO": str(checkout),
+        "HARNESS_STATE": str(case / "state"),
+        "HARNESS_VAULT": str(case / "vault.enc"),
+        "HARNESS_AGE_KEY": str(case / "age.key"),
+    }
+    invoke(binary, ["setup", bundle], env)
+    invoke(binary, ["apply"], env)
+    for name in providers:
+        invoke(binary, ["provider", "connect", name], env)
+    return env
 
 
 def check_report(raw, expected, providers, expect_checks):
@@ -44,7 +99,7 @@ def check_report(raw, expected, providers, expect_checks):
     if expect_checks and checks is None:
         raise ValueError("candidate preview omitted provider diagnostics")
     if checks is not None:
-        expected_names = {"claude", "codex", "kiro"}
+        expected_names = set(PROVIDERS)
         if (
             {row["name"] for row in checks} != expected_names
             or {row["name"] for row in checks if row["approved"]} != set(providers)
@@ -53,26 +108,32 @@ def check_report(raw, expected, providers, expect_checks):
             raise ValueError("unexpected provider diagnostics")
 
 
-def measure(binaries, env, samples, root, mode, providers):
+def measure(binaries, envs, samples, root, mode, providers, count):
     args = ["apply", "--format", "json"]
     if mode == "plan":
         args.append("--dry-run")
     timings = [[] for _ in binaries]
-    expected = json.loads(invoke(binaries[0], args, env))
-    expected.pop("provider_checks", None)
+    initial = [fixture_state(env, providers, count) for env in envs]
+    expected = None
     for repeat in range(samples + 1):
         order = range(len(binaries)) if repeat % 2 == 0 else reversed(range(len(binaries)))
         for index in order:
             before = time.perf_counter()
-            result = invoke(binaries[index], args, env)
+            result = invoke(binaries[index], args, envs[index])
             elapsed = (time.perf_counter() - before) * 1000
+            if expected is None:
+                expected = json.loads(result)
+                expected.pop("provider_checks", None)
             check_report(result, expected, providers, mode == "plan" and index == 1)
+            if fixture_state(envs[index], providers, count) != initial[index]:
+                raise ValueError(f"{binaries[index].name} changed the active fixture during {mode}")
             if repeat:
                 timings[index].append(elapsed)
 
     for binary, times in zip(binaries, timings):
-        print(mode, binary.name, "median/min/max (ms)", *(round(v, 2) for v in
-              (statistics.median(times), min(times), max(times))), flush=True)
+        p95 = sorted(times)[math.ceil(0.95 * len(times)) - 1]
+        print(mode, binary.name, "median/min/max/p95 (ms)",
+              *(round(value, 2) for value in (statistics.median(times), min(times), max(times), p95)), flush=True)
     change = statistics.median(timings[1]) / statistics.median(timings[0]) - 1
     if abs(change) < 0.10:
         verdict = "NO_MATERIAL_CHANGE"
@@ -87,7 +148,7 @@ def measure(binaries, env, samples, root, mode, providers):
     tools = root / mode / "bin"
     tools.mkdir(parents=True)
     trace = tools.parent / "trace"
-    for name in ("bash", "find", "awk", "jq", "grep", "realpath", "python3"):
+    for name in ("bash", "dirname", "find", "awk", "jq", "grep", "realpath", "python3"):
         command = shutil.which(name)
         if command is None:
             continue
@@ -97,11 +158,13 @@ def measure(binaries, env, samples, root, mode, providers):
             f"exec {shlex.quote(command)} \"$@\"\n"
         )
         wrapper.chmod(0o700)
-    traced = env | {"PATH": f"{tools}:{env['PATH']}", "HARNESS_MEASURE_TRACE": str(trace)}
-    for index, binary in enumerate(binaries):
+    for index, (binary, env) in enumerate(zip(binaries, envs)):
+        traced = env | {"PATH": f"{tools}:{env['PATH']}", "HARNESS_MEASURE_TRACE": str(trace)}
         trace.write_text("")
         check_report(invoke(binary, args, traced), expected, providers, mode == "plan" and index == 1)
-        print(mode, binary.name, "subprocess counts",
+        if fixture_state(env, providers, count) != initial[index]:
+            raise ValueError(f"{binary.name} changed the active fixture during tracing")
+        print(mode, binary.name, "instrumented subprocess counts",
               json.dumps(Counter(trace.read_text().splitlines()), sort_keys=True), flush=True)
 
 
@@ -109,7 +172,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binaries", nargs=2, type=Path, metavar="BINARY")
     parser.add_argument("--samples", type=int, default=5)
-    parser.add_argument("--providers", type=int, choices=(0, 2), default=2)
+    parser.add_argument("--providers", type=int, choices=(0, 2, 3), default=2)
     parser.add_argument("--mode", choices=("apply", "plan", "both"), default="both")
     parser.add_argument("--skills", type=int, choices=(8, 86), action="append")
     args = parser.parse_args()
@@ -130,29 +193,14 @@ def main():
             shutil.copyfile(repo / name, target)
         for count in dict.fromkeys(args.skills or (8, 86)):
             case = root / str(count)
-            bundle = fixture(case, count)
-            home = case / "home"
-            home.mkdir(mode=0o700)
-            env = os.environ | {
-                "HOME": str(home),
-                "HARNESS_REPO": str(checkout),
-                "HARNESS_STATE": str(case / "state"),
-                "HARNESS_VAULT": str(case / "vault.enc"),
-                "HARNESS_AGE_KEY": str(case / "age.key"),
-            }
-            invoke(binaries[0], ["setup", bundle], env)
-            invoke(binaries[0], ["apply"], env)
-            providers = ("claude", "kiro") if args.providers == 2 else ()
-            for name in providers:
-                invoke(binaries[0], ["provider", "connect", name], env)
-                expected = case / "state" / "runtime" / "skills" / "audit-skill-0"
-                link = home / f".{name}" / "skills" / "audit-skill-0"
-                if link.readlink() != expected or not (link / "SKILL.md").is_file():
-                    raise ValueError(f"fixture provider {name} is not connected")
+            case.mkdir()
+            providers = {0: (), 2: ("claude", "kiro"), 3: PROVIDERS}[args.providers]
+            envs = [prepare(binaries[0], case / str(index), checkout, count, providers)
+                    for index in range(len(binaries))]
             print(f"{count} skills, {len(providers)} approved providers", flush=True)
             modes = ("apply", "plan") if args.mode == "both" else (args.mode,)
             for mode in modes:
-                measure(binaries, env, args.samples, case, mode, providers)
+                measure(binaries, envs, args.samples, case, mode, providers, count)
 
 
 if __name__ == "__main__":

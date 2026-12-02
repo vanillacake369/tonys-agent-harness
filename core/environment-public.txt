@@ -73,6 +73,7 @@ go.mod
 go.sum
 main.go
 provider/adapter-config.nix
+provider/adapter-config_test.go
 provider/claude-terminal_test.go
 provider/command-claude.go
 provider/command-provider.go

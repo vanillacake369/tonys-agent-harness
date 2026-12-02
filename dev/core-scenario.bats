@@ -57,26 +57,34 @@ teardown() {
 }
 
 @test "core gate evaluates Nix only from the public snapshot" {
+  source_repo=$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)
   mock_bin="$test_root/bin"
   mkdir -p "$mock_bin"
   cat >"$mock_bin/nix" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$PWD" != "$HARNESS_SOURCE_REPO" ]]
+[[ "$PWD" != "$HARNESS_SOURCE_REPO" && "$PWD" != "$HARNESS_SOURCE_REPO/"* ]]
 [[ -f core/cli-blackbox_test.go ]]
 [[ -f core/scenario-status.txtar ]]
 [[ -f dev/core-scenario.sh ]]
 case "$1" in
-flake) [[ "$2" == check && "$3" == --no-update-lock-file && "$4" == path:* ]] ;;
-develop) [[ "$2" == --no-update-lock-file && "$3" == path:* ]] ;;
+flake) [[ "$2" == check && "$3" == --no-update-lock-file && "$4" == "path:$PWD" ]] ;;
+build)
+  [[ "$#" -eq 7 && "$2" == --no-link && "$3" == --no-update-lock-file ]]
+  [[ "$4" == "path:$PWD#claude-settings-fragment" && "$5" == "path:$PWD#claude-config-fragment" ]]
+  [[ "$6" == "path:$PWD#codex-config-fragment" && "$7" == "path:$PWD#kiro-config-fragment" ]]
+  : >"$HARNESS_FRAGMENT_PROBE"
+  ;;
+develop) [[ "$2" == --no-update-lock-file && "$3" == "path:$PWD" ]] ;;
 *) exit 2 ;;
 esac
 SH
   chmod 0700 "$mock_bin/nix"
 
-  run env HARNESS_SOURCE_REPO="$BATS_TEST_DIRNAME/.." PATH="$mock_bin:$PATH" \
-    bash "$BATS_TEST_DIRNAME/environment-run.sh" core
+  run env HARNESS_SOURCE_REPO="$source_repo" PATH="$mock_bin:$PATH" \
+    HARNESS_FRAGMENT_PROBE="$test_root/fragments-built" bash "$BATS_TEST_DIRNAME/environment-run.sh" core
   [ "$status" -eq 0 ]
+  [ -f "$test_root/fragments-built" ]
 }
 
 @test "bootstrap recomputes the vendor hash instead of reusing a stale fixed output" {

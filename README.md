@@ -250,6 +250,22 @@ harness provider connect codex
 harness provider disconnect codex
 ```
 
+### 네이티브 MCP 설정 조각
+
+세 Provider 조각은 공개 카탈로그의 같은 `mcp_servers` 목록에서 생성합니다. 공개 스냅샷에서
+`claude-config-fragment`, `codex-config-fragment`, `kiro-config-fragment` 패키지로 빌드할 수 있습니다.
+
+| Provider | 적용 경로 |
+| --- | --- |
+| Claude Code | 팀과 공유하려면 조각의 `mcpServers`를 프로젝트 루트의 `.mcp.json`에 반영합니다. 사용자 범위는 `claude mcp add-json NAME ENTRY --scope user`로 서버 객체 하나를 등록합니다. |
+| Codex | `$CODEX_HOME/config.toml` 또는 `~/.codex/config.toml`에 없는 `[mcp_servers.NAME]` 테이블만 추가합니다. 조각의 빈 `[tui]` 테이블은 기존 파일에 붙이지 않습니다. |
+| Kiro | `~/.kiro/settings/mcp.json` 또는 프로젝트의 `.kiro/settings/mcp.json`에서 `mcpServers`에 없는 항목만 추가합니다. 새 항목은 `autoApprove: []`로 시작합니다. |
+
+이름·전송 방식·URL이 같은 서버가 이미 있으면 기존 항목을 그대로 사용합니다. 전송 방식·URL이 다르면 적용을 멈추고
+어느 설정을 쓸지 확인합니다. 기존 승인·인증·비활성화 설정과 다른 서버는 유지합니다. 프로젝트 설정과 사용자 설정이
+겹치면 앱에서 유효한 출처와 서버를 확인합니다. [Claude MCP](https://code.claude.com/docs/en/mcp) ·
+[Codex MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) · [Kiro MCP](https://kiro.dev/docs/mcp/configuration/)
+
 ### Claude Code 터미널 설정
 
 Harness 카탈로그의 Claude 터미널 설정은 Nix의 `claude-settings-fragment`에서 `settings.json`으로
