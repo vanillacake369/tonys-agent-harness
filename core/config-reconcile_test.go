@@ -319,7 +319,7 @@ func TestLockCommitRechecksWorkspaceBase(t *testing.T) {
 	put(t, c.archive, "new archive")
 
 	// 기준이 지난 작업 공간을 저장한다.
-	err = lockCommit(c, c.state, snapshot, snapshot)
+	_, err = lockCommit(c, c.state, snapshot, snapshot)
 
 	// 기준값 검사가 저장을 거부하고 작업 공간을 보존한다.
 	if err == nil || !strings.Contains(err.Error(), "vault changed since workspace opened") {
@@ -360,7 +360,7 @@ func TestTwoWorkspacesShareVaultLockIntegration(t *testing.T) {
 		t.Cleanup(func() { must(t, lock.Close()) })
 
 		// 두 번째 작업 공간에서 저장을 시도한다.
-		err = lockCommit(second, second.state, snapshot, snapshot)
+		_, err = lockCommit(second, second.state, snapshot, snapshot)
 
 		// 잠금이 두 번째 저장을 차단한다.
 		if err == nil || !strings.Contains(err.Error(), "operation busy") {
@@ -379,7 +379,7 @@ func TestTwoWorkspacesShareVaultLockIntegration(t *testing.T) {
 		must(t, err)
 
 		// 두 번째 작업 공간에서 기준이 지난 스냅샷의 저장을 시도한다.
-		err = lockCommit(second, second.state, snapshot, snapshot)
+		_, err = lockCommit(second, second.state, snapshot, snapshot)
 
 		// 기준이 지난 저장은 거부되며 작업 공간과 암호문을 모두 보존한다.
 		if err == nil || !strings.Contains(err.Error(), "vault changed") {

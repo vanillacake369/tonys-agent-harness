@@ -6,19 +6,17 @@ import (
 	"os"
 	"syscall"
 	"tonys-agent-harness/cli"
-	"tonys-agent-harness/config"
 	"tonys-agent-harness/core"
 	"tonys-agent-harness/provider"
-	"tonys-agent-harness/source"
 )
 
 func main() {
 	syscall.Umask(0077)
-	application := core.NewApplication()
+	application := core.NewApplication(provider.NativeAdapters()...)
 	commands := []*cobra.Command{
-		source.Command(application), provider.Command(application), config.SkillCommand(application),
+		cli.SourceCommand(application), cli.ProviderCommand(application), cli.SkillCommand(application),
 	}
-	commands = append(commands, config.LifecycleCommands(application)...)
+	commands = append(commands, cli.LifecycleCommands(application)...)
 	code, err := cli.Run(application, commands, os.Args[1:])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "BLOCKED:", core.PublicError(err))

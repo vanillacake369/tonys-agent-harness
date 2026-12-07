@@ -3,10 +3,13 @@ package provider
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"tonys-agent-harness/core"
 )
 
 func TestMCPFragmentsRejectInvalidCatalog(t *testing.T) {
@@ -110,4 +113,66 @@ func evaluateMCPFragments(t *testing.T, catalog string) ([]byte, error) {
 	// 공개 어댑터와 합성 카탈로그만 평가한다.
 	return exec.Command(nix, "eval", "--offline", "--json", "--file",
 		filepath.Join(path, "adapter-config.nix"), "fragments").Output()
+}
+
+func mustProviderTest(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNativeFragmentsMatchAdapters(t *testing.T) {
+	nix, err := exec.LookPath("nix")
+	if err != nil {
+		t.Skip("Nix is required for Provider artifact tests")
+	}
+	catalog, err := os.ReadFile("provider-catalog.json")
+	mustProviderTest(t, err)
+	cmd := exec.Command(nix, "eval", "--offline", "--json", "--file", "adapter-config.nix")
+	output, err := cmd.Output()
+	if problem, ok := err.(*exec.ExitError); ok {
+		t.Fatal(string(problem.Stderr))
+	}
+	mustProviderTest(t, err)
+	var fragments struct {
+		Settings     json.RawMessage
+		KiroSettings json.RawMessage
+		Fragments    map[string]struct{ Value json.RawMessage }
+	}
+	mustProviderTest(t, json.Unmarshal(output, &fragments))
+	for _, adapter := range NativeAdapters() {
+		t.Run(adapter.Name(), func(t *testing.T) {
+			targets, err := adapter.Targets(core.NativeContext{Catalog: catalog})
+			mustProviderTest(t, err)
+			for _, target := range targets {
+				before, err := selectFragment(adapter.Name(), target.Kind, fragments.Settings,
+					fragments.KiroSettings, fragments.Fragments[adapter.Name()].Value)
+				mustProviderTest(t, err)
+				desired := make(map[string]json.RawMessage)
+				maps.Copy(desired, target.Settings)
+				maps.Copy(desired, target.MCP)
+				after, keys, err := target.Merge(core.NativeMerge{Before: before}, desired)
+				mustProviderTest(t, err)
+				if len(keys) != 0 || !bytes.Equal(after, before) {
+					t.Fatalf("Nix fragment did not satisfy Go declaration for %s: %v", target.Kind, keys)
+				}
+			}
+		})
+	}
+}
+
+func selectFragment(name, kind string, claude, kiro, mcp json.RawMessage) ([]byte, error) {
+	if kind == "settings" {
+		if name == "claude" {
+			return claude, nil
+		}
+		return kiro, nil
+	}
+	if name == "codex" {
+		var text string
+		err := json.Unmarshal(mcp, &text)
+		return []byte(text), err
+	}
+	return mcp, nil
 }

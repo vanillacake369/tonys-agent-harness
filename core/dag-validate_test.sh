@@ -4,7 +4,7 @@ set -euo pipefail
 
 root=${HARNESS_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
 validator="$root/core/dag-validate.sh"
-dag_skill="$root/tests/fixtures/review/capability/dag/dag-review"
+dag_skill="$root/core/testdata/review/capability/dag/dag-review"
 manifest="$dag_skill/DAG.yaml"
 schema="$dag_skill/dag-contract.schema.json"
 fixture=$(mktemp -d)
@@ -21,7 +21,7 @@ reject() {
 
   # 조건을 바꾼 DAG를 검증한다.
   local status=0
-  bash "$validator" "$fixture/$label.yaml" "$schema" "$root/tests/fixtures/review" > "$fixture/$label.out" 2>&1 ||
+  bash "$validator" "$fixture/$label.yaml" "$schema" "$root/core/testdata/review" > "$fixture/$label.out" 2>&1 ||
     status=$?
 
   # 검증이 실패하며 예상한 계약 진단을 표시한다.
@@ -39,7 +39,7 @@ reject() {
 read_json
 
 # 리뷰 DAG를 검증한다.
-bash "$validator" "$manifest" "$schema" "$root/tests/fixtures/review" > "$fixture/valid.out"
+bash "$validator" "$manifest" "$schema" "$root/core/testdata/review" > "$fixture/valid.out"
 
 # 검증기가 예상한 원본의 계약을 승인한다.
 grep -q '^DAG_CONTRACT=PASS (review)' "$fixture/valid.out"

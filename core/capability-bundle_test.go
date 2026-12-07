@@ -14,17 +14,6 @@ func TestCapabilityBundleV21(t *testing.T) {
 		t.Skip("set HARNESS_TEST_BUNDLE to an external v2.1 directory")
 	}
 	c := fixtureConfig(t)
-	for _, name := range []string{"skill-validate.sh", "dag-validate.sh", "tool-contract-validate.sh",
-		"metadata-validate.py"} {
-		data, err := os.ReadFile(name)
-		must(t, err)
-		put(t, filepath.Join(c.repo, "core", name), string(data))
-	}
-	for _, name := range []string{"git-evidence.json", "git-evidence.schema.json"} {
-		data, err := os.ReadFile(filepath.Join("../contract", name))
-		must(t, err)
-		put(t, filepath.Join(c.repo, "contract", name), string(data))
-	}
 	var stage = filepath.Join(c.state, "stage-bundle")
 	must(t, os.Mkdir(stage, 0700))
 	var root = filepath.Join(stage, "capability")

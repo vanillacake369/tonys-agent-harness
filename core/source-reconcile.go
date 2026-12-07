@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,17 @@ var revisionPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var githubURLPattern = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 var sourceCacheNamePattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+const (
+	sourceRegistryFile       = ".harness-sources.json"
+	legacySourceRegistryFile = "source/registry-sources.json"
+)
+
+type sourceRegistry struct {
+	path string
+	data []byte
+	dual bool
+}
+
 type SourceCachePruneResult struct {
 	Plan    bool  `json:"plan"`
 	Removed int   `json:"removed"`
@@ -47,16 +59,71 @@ type SourceCachePruneResult struct {
 }
 
 func sourcesRead(c config) (map[string]source, error) {
-	var sources map[string]source
-	var b, err = readRegular(filepath.Join(c.repo, "source/registry-sources.json"))
-	if os.IsNotExist(err) {
-		return map[string]source{}, nil
-	}
+	registry, err := sourceRegistryRead(c.repo)
 	if err != nil {
 		return nil, err
 	}
-	if err = json.Unmarshal(b, &sources); err != nil {
-		return nil, err
+	return registry.parse()
+}
+
+/*
+구 바이너리도 읽을 수 있도록 기존 경로를 유지한다.
+두 파일이 다르면 한쪽을 선택하거나 병합하지 않고 중단한다.
+*/
+func sourceRegistryRead(repo string) (sourceRegistry, error) {
+	current := filepath.Join(repo, sourceRegistryFile)
+	data, err := readRegular(current)
+	if err != nil && !os.IsNotExist(err) {
+		return sourceRegistry{}, err
+	}
+	hasCurrent := err == nil
+	legacy := filepath.Join(repo, legacySourceRegistryFile)
+	parent, err := os.Lstat(filepath.Dir(legacy))
+	if err != nil && !os.IsNotExist(err) {
+		return sourceRegistry{}, err
+	}
+	if err == nil && !parent.IsDir() {
+		return sourceRegistry{}, errors.New("unsafe source registry directory")
+	}
+	oldData, err := readRegular(legacy)
+	if os.IsNotExist(err) {
+		if hasCurrent {
+			return sourceRegistry{path: current, data: data}, nil
+		}
+		return sourceRegistry{}, nil
+	}
+	if err != nil {
+		return sourceRegistry{}, err
+	}
+	if !hasCurrent {
+		return sourceRegistry{path: legacy, data: oldData}, nil
+	}
+	if !bytes.Equal(data, oldData) {
+		return sourceRegistry{}, errors.New("conflicting source registries: " +
+			sourceRegistryFile + " and " + legacySourceRegistryFile)
+	}
+	return sourceRegistry{path: current, data: data, dual: true}, nil
+}
+
+func sourceRegistryForPin(repo string) (sourceRegistry, error) {
+	registry, err := sourceRegistryRead(repo)
+	if err != nil {
+		return sourceRegistry{}, err
+	}
+	if registry.dual {
+		return sourceRegistry{}, errors.New("two source registries exist; " +
+			"keep only the registry path for the installed binary before pinning")
+	}
+	return registry, nil
+}
+
+func (r sourceRegistry) parse() (map[string]source, error) {
+	if r.path == "" {
+		return map[string]source{}, nil
+	}
+	var sources map[string]source
+	if err := json.Unmarshal(r.data, &sources); err != nil || sources == nil {
+		return nil, errors.New("invalid source catalog")
 	}
 	for name, s := range sources {
 		var invalid = !idValid(name) || !idValid(s.ID) || !safeRelative(s.Path) ||
@@ -360,7 +427,11 @@ func pinSource(c config, args []string) (resultErr error) {
 	if len(args) != 2 || !revisionPattern.MatchString(args[1]) {
 		return errors.New("full reviewed revision required")
 	}
-	var sources, err = sourcesRead(c)
+	registry, err := sourceRegistryForPin(c.repo)
+	if err != nil {
+		return err
+	}
+	sources, err := registry.parse()
 	if err != nil {
 		return err
 	}
@@ -385,6 +456,23 @@ func pinSource(c config, args []string) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	/*
+		원격 검토 중 경로 전환 또는 외부 편집이 있었다면 기존 pin을 보존한다.
+		캐시 저장 전과 registry의 원자적 교체 직전에 다시 확인한다.
+	*/
+	checkRegistry := func() error {
+		current, err := sourceRegistryRead(c.repo)
+		if err != nil {
+			return err
+		}
+		if current.dual || current.path != registry.path || !bytes.Equal(current.data, registry.data) {
+			return errors.New("source registry changed during pin; retry after confirming the registry")
+		}
+		return nil
+	}
+	if err = checkRegistry(); err != nil {
+		return err
+	}
 	if err = sourceCacheSave(c, s, tree); err != nil {
 		return err
 	}
@@ -393,7 +481,7 @@ func pinSource(c config, args []string) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(filepath.Join(c.repo, "source/registry-sources.json"), append(b, '\n'))
+	return atomicWriteChecked(registry.path, append(b, '\n'), checkRegistry)
 }
 
 func UpdateSource(name, revision string) error {
@@ -406,6 +494,13 @@ func UpdateSource(name, revision string) error {
 	}
 	if !idValid(name) || !revisionPattern.MatchString(revision) {
 		return errors.New("source name and full reviewed SHA required")
+	}
+	c, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if _, err = sourceRegistryForPin(c.repo); err != nil {
+		return err
 	}
 	return withState(false, func(c config) error { return pinSource(c, []string{name, revision}) })
 }

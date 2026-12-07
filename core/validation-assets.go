@@ -9,6 +9,7 @@ import (
 )
 
 //go:embed skill-validate.sh dag-validate.sh dag-contract.schema.json tool-contract-validate.sh metadata-validate.py
+//go:embed git-evidence.json git-evidence.schema.json tool-access.json
 var validatorAssets embed.FS
 
 // 배포 작업의 전용 임시 디렉터리에 빌드에 포함된 검증기를 푼다.

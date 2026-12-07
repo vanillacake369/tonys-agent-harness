@@ -37,7 +37,6 @@
         bats
         gitleaks
         go
-        go-task
         hyperfine
         just
       ])
@@ -61,23 +60,15 @@
             then toString path == toString ./. || builtins.any (name: nixpkgs.lib.hasPrefix (rel + "/") name) files
             else type == "regular" && builtins.elem rel files;
         };
-        vendorHash = nixpkgs.lib.removeSuffix "\n" (builtins.readFile ./dev/vendor-hash.txt);
+        vendorHash = nixpkgs.lib.removeSuffix "\n" (builtins.readFile ./ops/vendor-hash.txt);
         # 전체 회귀 테스트는 just verify에서 실제 암호화 도구로 한 번 실행한다.
         doCheck = false;
-        subPackages = ["claude-statusline"];
-        # renderer 바이트를 해시한 뒤 fixup이 그 파일을 다시 strip하지 않게 한다.
-        dontStrip = true;
+        subPackages = ["."];
         ldflags = ["-s" "-w"];
         nativeBuildInputs = [pkgs.makeWrapper];
         postInstall = ''
-          digest=$(sha256sum "$out/bin/claude-statusline")
-          digest=${"$"}{digest%% *}
-          assets="$out/bin/.harness-assets/$digest"
-          mkdir -p "$assets"
-          mv "$out/bin/claude-statusline" "$assets/"
-          binding="-X tonys-agent-harness/core.rendererPackageBinding=harness-statusline-sha256=$digest"
-          go build -trimpath -ldflags "-s -w $binding" -o "$out/bin/harness" .
-          wrapProgram $out/bin/harness --prefix PATH : ${pkgs.lib.makeBinPath (runtimeTools pkgs)}
+          mv "$out/bin/tonys-agent-harness" "$out/bin/harness"
+          wrapProgram "$out/bin/harness" --prefix PATH : ${pkgs.lib.makeBinPath (runtimeTools pkgs)}
         '';
       };
     coreScenario = system: let
@@ -87,8 +78,8 @@
         nativeBuildInputs = [pkgs.bash pkgs.gnugrep];
       } ''
         fixture="$TMPDIR/fixture"
-        bash ${./dev/core-scenario.sh} setup "$fixture" ${./provider/provider-catalog.json}
-        bash ${./dev/core-scenario.sh} run ${self.packages.${system}.default}/bin/harness "$fixture" >status
+        bash ${./ops/core-scenario.sh} setup "$fixture" ${./provider/provider-catalog.json}
+        bash ${./ops/core-scenario.sh} run ${self.packages.${system}.default}/bin/harness "$fixture" >status
         grep -F 'provider=codex status=DISABLED' status
         grep -F 'Next: harness setup' status
         test ! -e "$fixture/state"
@@ -117,6 +108,7 @@
         {
           default = package pkgs;
           claude-settings-fragment = pkgs.writeText "settings.json" (builtins.toJSON adapters.settings);
+          kiro-settings-fragment = pkgs.writeText "cli.json" (builtins.toJSON adapters.kiroSettings);
           plugin-plan = pkgs.writeText "plugin-plan.json" (builtins.toJSON adapters.plugins);
         }
         // fragmentPackages

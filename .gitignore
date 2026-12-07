@@ -22,3 +22,4 @@ __pycache__/
 /*.prof
 
 /source/registry-sources.json
+/.harness-sources.json

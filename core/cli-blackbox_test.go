@@ -224,11 +224,11 @@ func TestInteractiveSetupApprovesDefaultApply(t *testing.T) {
 	}
 }
 
-func setupInTerminal(binary string, input, confirm string) ([]byte, error) {
+func setupInTerminal(binary string, input, confirm string, flags ...string) ([]byte, error) {
 	const script = `
 import errno, os, pty, subprocess, sys
 master, slave = pty.openpty()
-command = subprocess.Popen([sys.argv[1], "setup"], stdin=slave, stdout=slave, stderr=slave)
+command = subprocess.Popen([sys.argv[1], "setup", *sys.argv[4:]], stdin=slave, stdout=slave, stderr=slave)
 os.close(slave)
 os.write(master, (sys.argv[2] + sys.argv[3]).encode())
 while True:
@@ -246,7 +246,8 @@ sys.exit(command.wait())
 `
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, "python3", "-c", script, binary, input, confirm).CombinedOutput()
+	args := append([]string{"-c", script, binary, input, confirm}, flags...)
+	return exec.CommandContext(ctx, "python3", args...).CombinedOutput()
 }
 
 func TestApplyProviderDiagnosticsAndSkip(t *testing.T) {

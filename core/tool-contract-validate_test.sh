@@ -3,11 +3,11 @@
 set -euo pipefail
 
 root=${HARNESS_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
-skill="$root/tests/fixtures/review/capability/tool/tool-git-evidence"
+skill="$root/core/testdata/review/capability/tool/tool-git-evidence"
 tool="$skill/scripts/git-evidence.sh"
 validator="$root/core/tool-contract-validate.sh"
-contract="$root/contract/git-evidence.json"
-schema="$root/contract/git-evidence.schema.json"
+contract="$root/core/git-evidence.json"
+schema="$root/core/git-evidence.schema.json"
 tool_doc="$skill/TOOL.md"
 skill_doc="$skill/SKILL.md"
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/harness-git-evidence.XXXXXX")
@@ -47,7 +47,10 @@ fixture_git() {
 test -x "$tool" || fail MISSING_TOOL
 test -x "$validator" || fail MISSING_VALIDATOR
 test -f "$contract" && test -f "$schema" && test -f "$tool_doc" && test -f "$skill_doc" || fail MISSING_CONTRACT
-bash "$validator" "$contract" "$tool_doc" "$skill_doc" "$schema" "$root/tests/fixtures/review"
+cmp -s "$contract" "$root/contract/git-evidence.json" || fail LEGACY_CONTRACT_DRIFT
+cmp -s "$schema" "$root/contract/git-evidence.schema.json" || fail LEGACY_SCHEMA_DRIFT
+cmp -s "$root/core/tool-access.json" "$root/contract/local-access.json" || fail LEGACY_TOOL_ACCESS_DRIFT
+bash "$validator" "$contract" "$tool_doc" "$skill_doc" "$schema" "$root/core/testdata/review"
 jq -e '
   .id == "tool-git-evidence" and
   .source.path == "capability/tool/tool-git-evidence/SKILL.md" and
@@ -69,13 +72,13 @@ jq -e '
 
 jq '.properties.id.pattern = ".*"' "$schema" > "$fixture/schema-drift.json"
 if bash "$validator" "$contract" "$tool_doc" "$skill_doc" \
-  "$fixture/schema-drift.json" "$root/tests/fixtures/review"; then
+  "$fixture/schema-drift.json" "$root/core/testdata/review"; then
   fail SCHEMA_DRIFT_ACCEPTED
 fi
 sed 's/^name: tool-git-evidence$/name: wrong-id/' "$skill_doc" > "$fixture/wrong-frontmatter.md"
 printf '%s\n' 'name: tool-git-evidence' >> "$fixture/wrong-frontmatter.md"
 if bash "$validator" "$contract" "$tool_doc" "$fixture/wrong-frontmatter.md" \
-  "$schema" "$root/tests/fixtures/review"; then
+  "$schema" "$root/core/testdata/review"; then
   fail WRONG_FRONTMATTER_ACCEPTED
 fi
 
@@ -136,11 +139,11 @@ expect_failure UNAVAILABLE run_tool --repo . --path routes.py
 
 jq '.id = "wrong-id"' "$contract" > "$fixture/mismatched-id.json"
 if bash "$validator" "$fixture/mismatched-id.json" "$tool_doc" "$skill_doc" \
-  "$schema" "$root/tests/fixtures/review"; then
+  "$schema" "$root/core/testdata/review"; then
   fail MISMATCHED_ID_ACCEPTED
 fi
 jq '.unexpected = true' "$contract" > "$fixture/unknown-key.json"
-if bash "$validator" "$fixture/unknown-key.json" "$tool_doc" "$skill_doc" "$schema" "$root/tests/fixtures/review"; then
+if bash "$validator" "$fixture/unknown-key.json" "$tool_doc" "$skill_doc" "$schema" "$root/core/testdata/review"; then
   fail UNKNOWN_KEY_ACCEPTED
 fi
 
@@ -205,28 +208,28 @@ jq '.id = "inspect" |
     .output = {success_required:["status", "path"], success_status:"OK"} |
     .failure_statuses = ["INVALID_INPUT"]' "$contract" > "$fixture/inspect.json"
 bash "$validator" "$fixture/inspect.json" "$fixture/inspect.md" \
-  "$fixture/inspect-skill.md" "$schema" "$root/tests/fixtures/review" \
+  "$fixture/inspect-skill.md" "$schema" "$root/core/testdata/review" \
   || fail SECOND_TOOL_REJECTED
 
 jq '.source.path = "capability/skill/../escape/SKILL.md"' "$fixture/inspect.json" > "$fixture/unsafe-source.json"
 if bash "$validator" "$fixture/unsafe-source.json" "$fixture/inspect.md" \
-  "$fixture/inspect-skill.md" "$schema" "$root/tests/fixtures/review"; then
+  "$fixture/inspect-skill.md" "$schema" "$root/core/testdata/review"; then
   fail UNSAFE_SOURCE_ACCEPTED
 fi
 jq '.source.path = "capability/skill/ghost/SKILL.md"' "$fixture/inspect.json" > "$fixture/missing-source.json"
 if bash "$validator" "$fixture/missing-source.json" "$fixture/inspect.md" \
-  "$fixture/inspect-skill.md" "$schema" "$root/tests/fixtures/review"; then
+  "$fixture/inspect-skill.md" "$schema" "$root/core/testdata/review"; then
   fail MISSING_SOURCE_ACCEPTED
 fi
 jq '.invocation.skill_relative_executable = "../escape.sh"' "$fixture/inspect.json" \
   > "$fixture/unsafe-packaged-path.json"
 if bash "$validator" "$fixture/unsafe-packaged-path.json" "$fixture/inspect.md" \
-  "$fixture/inspect-skill.md" "$schema" "$root/tests/fixtures/review"; then
+  "$fixture/inspect-skill.md" "$schema" "$root/core/testdata/review"; then
   fail UNSAFE_PACKAGED_PATH_ACCEPTED
 fi
 jq '.authority.writes = "false"' "$fixture/inspect.json" > "$fixture/invalid-authority.json"
 if bash "$validator" "$fixture/invalid-authority.json" "$fixture/inspect.md" \
-  "$fixture/inspect-skill.md" "$schema" "$root/tests/fixtures/review"; then
+  "$fixture/inspect-skill.md" "$schema" "$root/core/testdata/review"; then
   fail INVALID_AUTHORITY_ACCEPTED
 fi
 

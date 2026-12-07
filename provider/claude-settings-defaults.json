@@ -1,0 +1,6 @@
+{
+  "statusLine": {
+    "type": "command",
+    "command": "jq -ers 'def clean:\n  if type == \"string\" then\n    gsub(\"\\u001b\\\\[[0-?]*[ -/]*[@-~]\"; \"\") |\n    gsub(\"[\\\\p{Cc}\\\\p{Cf}\\\\p{Zl}\\\\p{Zp}]\"; \"\")\n  else \"\" end;\ndef pick($left; $right; $fallback):\n  [$left, $right] | map(clean) | map(select(length > 0)) | .[0] // $fallback;\nif length != 1 or (.[0] | type) != \"object\" then empty else\n  .[0] |\n  pick((try .model.display_name catch null); (try .model.id catch null); \"Claude\") as $model |\n  (pick((try .workspace.current_dir catch null); .cwd; \"--\") |\n    sub(\"/+$\"; \"\") | split(\"/\") | .[-1] // \"/\") as $folder |\n  (try .context_window.used_percentage catch null |\n    if type == \"number\" and . >= 0 and (isinfinite | not) then\n      (round | tostring) + \"%\"\n    else \"--\" end) as $context |\n  \"\\($model) | \\($folder) | ctx \\($context)\"\nend' 2>/dev/null || printf '%s\\n' Claude"
+  }
+}

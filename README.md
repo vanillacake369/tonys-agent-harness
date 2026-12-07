@@ -17,9 +17,12 @@ export PATH="$HOME/.local/bin:$PATH"
 harness --version
 ```
 
+`just install`은 설치 디렉터리의 `.harness-package`에 Nix 패키지를 연결합니다.
+체크아웃을 이동하거나 지워도 설치된 명령을 계속 사용할 수 있습니다.
+
 macOS와 Linux의 amd64·arm64용 패키지는 [GitHub Releases](https://github.com/vanillacake369/tonys-agent-harness/releases)에서도
 받을 수 있습니다. 릴리스의 `install.sh`를 실행하려면 `gh`가 필요합니다.
-패키지를 설치한 뒤에는 `sops`, `age`, `git`, 검증용 셸 도구를 PATH에서 사용할 수 있어야 합니다.
+패키지를 설치한 뒤에는 `sops`, `age`, `git`, `jq`, 검증용 셸 도구를 PATH에서 사용할 수 있어야 합니다.
 
 ## 처음 설정하기
 
@@ -55,21 +58,30 @@ harness apply
 검토한 커밋만 `harness source pin NAME FULL_SHA`로 고정합니다.
 다른 명령은 `harness --help`에서 확인할 수 있습니다.
 
-### Claude Code 터미널 설정
+### Provider 터미널 설정과 MCP
 
-`harness setup`에서 `~/.claude` 또는 `CLAUDE_CONFIG_DIR` 경로를 확인하고
-터미널 설정 관리를 선택합니다. 스킬 접근 승인은 별도입니다.
-`harness apply`가 해당 프로필에 상태줄을 설치하면 평소처럼 `claude`를 실행하면 됩니다.
+`harness setup`에서 Claude Code, Codex, Kiro의 설정 파일과 관리할 키를 확인하고 승인합니다.
+스킬 접근과 MCP 서버 관리는 각각 승인합니다. `harness apply --dry-run`으로 대상별 계획을 보고,
+`harness apply --format json`의 `provider_settings`에서 적용·충돌·보류 결과를 확인할 수 있습니다.
 
-기존 로컬 빌드의 콜백을 쓰는 경우에는 이전 실행 파일을 유지한 채 전환 빌드로 적용합니다.
-이전 실행 파일을 직접 지정하려면 `harness setup --claude-legacy-harness /absolute/path/to/harness`를
-사용합니다. 기본 `claude`에서 새 상태줄이 표시된 뒤 기존 설치를 교체합니다.
+| Provider | 터미널 설정 | MCP 설정 |
+| --- | --- | --- |
+| Claude Code | `~/.claude/settings.json` 또는 `CLAUDE_CONFIG_DIR` 프로필의 `settings.json` | `harness setup --claude-project /absolute/project`에서 선택한 프로젝트의 `.mcp.json` |
+| Codex | `~/.codex/config.toml` 또는 `CODEX_HOME` 프로필의 `config.toml` | 같은 파일의 `mcp_servers` |
+| Kiro | `~/.kiro/settings/cli.json` 또는 `KIRO_HOME` 프로필의 `settings/cli.json` | 같은 설정 디렉터리의 `mcp.json` |
+
+각 클라이언트가 지원하는 상태줄 옵션을 해당 파일에 기록합니다. Claude Code는 `jq`로 한 줄을
+표시합니다. 이전 실행 파일을 호출하는 상태줄을 전환하려면 이전 설치를 유지하고
+`harness setup --claude-legacy-harness /absolute/path/to/harness`에서 설정을 승인합니다.
+
+설정 적용 중 기존 파일은 백업합니다. 사용자가 관리하는 상태줄 명령, 같은 이름의 별도 MCP
+설정, Home Manager가 연결한 설정 파일과 충돌하면 적용을 멈추고 대상 경로를 보고합니다.
 
 ## 개발
 
 ```sh
 just verify
-task core
+just core
 ```
 
 테스트에는 합성 fixture를 사용하세요. 보안 문제는 [GitHub의 비공개 제보](https://github.com/vanillacake369/tonys-agent-harness/security/advisories/new)로

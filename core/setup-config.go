@@ -1,11 +1,10 @@
 package core
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"reflect"
 	"slices"
 )
 
@@ -16,16 +15,15 @@ type SetupProvider struct {
 }
 
 type SetupDetails struct {
-	Repository    string
-	NeedsSource   bool
-	Providers     []SetupProvider
-	ClaudeProfile string
-	ClaudeCurrent string
-	claude        claudeSelection
-	state         string
-	archive       string
-	key           string
-	status        setupStatus
+	Repository  string
+	NeedsSource bool
+	Providers   []SetupProvider
+	Native      []SetupNativeTarget
+	native      setupNativeState
+	state       string
+	archive     string
+	key         string
+	status      setupStatus
 }
 
 type setupStatus struct {
@@ -33,22 +31,24 @@ type setupStatus struct {
 }
 
 type SetupRequest struct {
-	Details      SetupDetails
-	Source       string
-	Approve      []string
-	ClaudeChoice string
-	ClaudeLegacy string
+	Details       SetupDetails
+	Source        string
+	Approve       []string
+	Native        []SetupNativeChoice
+	ClaudeLegacy  string
+	ClaudeProject string
 }
 
-func (Application) SetupDetails() (SetupDetails, error) {
+func (a Application) SetupDetails(project string) (SetupDetails, error) {
 	c, err := loadConfig()
 	if err != nil {
 		return SetupDetails{}, err
 	}
-	return readSetupDetails(c)
+	c.native = a.nativeAdapters()
+	return readSetupDetails(c, project)
 }
 
-func readSetupDetails(c config) (SetupDetails, error) {
+func readSetupDetails(c config, project string) (SetupDetails, error) {
 	report, err := readStatus(c)
 	if err != nil {
 		return SetupDetails{}, err
@@ -62,15 +62,11 @@ func readSetupDetails(c config) (SetupDetails, error) {
 		status: setupStatus{report.ArchiveExists, report.WorkspaceExists, exists(c.runtime),
 			report.KeyExists, report.LegacyPlaintext},
 	}
-	details.ClaudeProfile, err = claudeProfilePath()
+	details.native, err = describeNativeSetup(c, project)
 	if err != nil {
 		return SetupDetails{}, err
 	}
-	details.claude, err = readClaudeSelection(c)
-	if err != nil {
-		return SetupDetails{}, err
-	}
-	details.ClaudeCurrent = details.claude.Profile
+	details.Native = details.native.targets
 	details.NeedsSource = !details.status.archive && !details.status.workspace &&
 		!details.status.runtime && !details.status.legacy
 	for _, provider := range providers {
@@ -93,12 +89,13 @@ func readSetupDetails(c config) (SetupDetails, error) {
 승인은 확인한 체크아웃과 Provider 목록에만 적용한다.
 사용자 입력을 기다리는 동안 잠금을 잡지 않으므로 기록 직전에 다시 검증한다.
 */
-func (Application) ConfigureSetup(req SetupRequest) error {
-	if req.Source == "" && len(req.Approve) == 0 && req.ClaudeChoice == "" {
+func (a Application) ConfigureSetup(req SetupRequest) error {
+	if req.Source == "" && len(req.Approve) == 0 && len(req.Native) == 0 && req.ClaudeLegacy == "" {
 		return SetupRepository()
 	}
 	return withState(false, func(c config) error {
-		details, err := readSetupDetails(c)
+		c.native = a.nativeAdapters()
+		details, err := readSetupDetails(c, req.ClaudeProject)
 		if err != nil {
 			return err
 		}
@@ -108,7 +105,7 @@ func (Application) ConfigureSetup(req SetupRequest) error {
 		if err = validateSetupApproval(details, req); err != nil {
 			return err
 		}
-		nextClaude, err := setupClaudeSelection(c, details, req)
+		next, err := nextNativeApprovals(c, req, details.native)
 		if err != nil {
 			return err
 		}
@@ -128,46 +125,18 @@ func (Application) ConfigureSetup(req SetupRequest) error {
 		if err = recordSetupApprovals(c, details.Providers, req.Approve); err != nil {
 			return err
 		}
-		if nextClaude == details.claude {
+		if slices.Equal(next, details.native.rows) {
 			return nil
 		}
-		return writeClaudeSelection(c, nextClaude)
+		return writeNativeApprovals(c, next)
 	})
 }
 
 func (d SetupDetails) matches(previous SetupDetails) bool {
 	return d.Repository == previous.Repository && d.state == previous.state &&
 		d.archive == previous.archive && d.key == previous.key &&
-		d.status == previous.status && d.ClaudeProfile == previous.ClaudeProfile &&
-		d.claude == previous.claude && slices.Equal(d.Providers, previous.Providers)
-}
-
-func setupClaudeSelection(c config, details SetupDetails, req SetupRequest) (claudeSelection, error) {
-	switch req.ClaudeChoice {
-	case "":
-		return details.claude, nil
-	case "disable":
-		return claudeSelection{}, nil
-	case "enable":
-		next, err := chooseClaudeProfile(c, details.ClaudeProfile, req.ClaudeLegacy)
-		if next.Profile == details.claude.Profile && next.Legacy == "" {
-			next.Legacy = details.claude.Legacy
-		}
-		return next, err
-	}
-	return claudeSelection{}, errors.New("unknown Claude settings choice")
-}
-
-func writeClaudeSelection(c config, selection claudeSelection) error {
-	path := filepath.Join(c.state, "claude-settings.json")
-	if selection.Profile == "" {
-		return os.Remove(path)
-	}
-	data, err := json.Marshal(selection)
-	if err != nil {
-		return err
-	}
-	return atomicWrite(path, append(data, '\n'))
+		d.status == previous.status && slices.Equal(d.Providers, previous.Providers) &&
+		slices.Equal(d.native.rows, previous.native.rows) && reflect.DeepEqual(d.Native, previous.Native)
 }
 
 func validateSetupApproval(d SetupDetails, req SetupRequest) error {

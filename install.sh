@@ -88,15 +88,19 @@ actual=$(sha256 "$work/$archive")
 # 압축 해제나 권한 설정에 실패하면 기존 설치 파일을 보존한다.
 mkdir -p "$bin_dir"
 destination="$bin_dir/harness"
-if [ -L "$destination" ] || { [ -e "$destination" ] && [ ! -f "$destination" ]; }; then
-  fail "expected a regular file at $destination"
+if [ -L "$destination" ]; then
+  [ "$(readlink "$destination")" = .harness-package/bin/harness ] && [ ! -d "$destination" ] ||
+    fail "unmanaged symlink at $destination"
+elif [ -e "$destination" ] && [ ! -f "$destination" ]; then
+  fail "unmanaged path at $destination"
 fi
 staged=$(mktemp "$bin_dir/.harness.XXXXXXXX")
 tar -xOzf "$work/$archive" "${archive%.tar.gz}/harness" > "$staged"
 [ -s "$staged" ] || fail "archive did not contain a harness binary"
 chmod 0755 "$staged"
 
-# 이전 단일 바이너리는 바인딩이 없다. 새 바이너리는 정확히 짝이 맞는 부속 파일을 요구한다.
+# 렌더러를 동봉한 이전 태그에만 바인딩이 있다. 그 태그를 설치할 때는 렌더러 해시도 검증한다.
+# 새 릴리스는 실행 파일만 교체하고 이전 태그로 돌아갈 때 필요한 자산을 보존한다.
 binding=$(LC_ALL=C grep -aoE 'harness-statusline-sha256=[0-9a-f]{64}' "$staged" | sort -u)
 if [ -n "$binding" ]; then
   digest=${binding#harness-statusline-sha256=}

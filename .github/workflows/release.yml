@@ -26,12 +26,8 @@ jobs:
           version=$(tr -d '\n' <cli/version.txt)
           test "$GITHUB_REF_NAME" = "v$version"
           just verify
-          sh dev/install-release_test.sh
       - name: Build release archives
-        shell: bash
-        run: |
-          nix develop --no-update-lock-file -c bash dev/build-release.sh
-          cp install.sh dist/install.sh
+        run: just release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-files

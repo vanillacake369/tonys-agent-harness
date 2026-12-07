@@ -27,4 +27,4 @@ jobs:
             experimental-features = nix-command flakes
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
       # 설정은 공개 스냅샷만 사용하며 사용자 키와 배포에는 접근하지 않는다.
-      - run: just setup
+      - run: just verify

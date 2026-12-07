@@ -10,6 +10,185 @@ import (
 	"testing"
 )
 
+const fixtureSourceRegistry = `{"fixture":{"url":"https://github.com/example/fixture","id":"fixture",` +
+	`"path":"skills/fixture","rev":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","phases":{}}}`
+
+func TestSourceRegistryReadsDuringMigration(t *testing.T) {
+	changedPin := strings.Replace(fixtureSourceRegistry, strings.Repeat("a", 40), strings.Repeat("b", 40), 1)
+	for _, tc := range []struct {
+		name, current, legacy, wantError string
+	}{
+		{name: "neither exists"},
+		{name: "current only", current: fixtureSourceRegistry},
+		{name: "legacy only", legacy: fixtureSourceRegistry},
+		{name: "identical copies", current: fixtureSourceRegistry, legacy: fixtureSourceRegistry},
+		{name: "different pins", current: changedPin, legacy: fixtureSourceRegistry,
+			wantError: "conflicting source registries"},
+		{name: "invalid current", current: "null", wantError: "invalid source catalog"},
+		{name: "invalid legacy", legacy: "null", wantError: "invalid source catalog"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := fixtureConfig(t)
+			paths := []string{filepath.Join(c.repo, ".harness-sources.json"),
+				filepath.Join(c.repo, "source/registry-sources.json")}
+			must(t, os.Remove(paths[1]))
+			contents := []string{tc.current, tc.legacy}
+			for i, content := range contents {
+				if content != "" {
+					put(t, paths[i], content)
+				}
+			}
+
+			pins, err := sourceStatusRows(c)
+			switch {
+			case tc.wantError != "":
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("want %q, got %v", tc.wantError, err)
+				}
+			case tc.current == "" && tc.legacy == "":
+				must(t, err)
+				if pins == nil || len(pins) != 0 {
+					t.Fatalf("want empty list, got %+v", pins)
+				}
+			default:
+				must(t, err)
+				want := SourceStatus{Name: "fixture", Revision: strings.Repeat("a", 40), Pinned: true}
+				if !slices.Equal(pins, []SourceStatus{want}) {
+					t.Fatalf("want pin %+v, got %+v", want, pins)
+				}
+			}
+
+			for i, content := range contents {
+				assertSourceRegistryContents(t, paths[i], content)
+			}
+		})
+	}
+}
+
+func TestSourceRegistryRejectsLegacyDirectoryLink(t *testing.T) {
+	c := fixtureConfig(t)
+	legacy := filepath.Join(c.repo, "source")
+	must(t, os.Remove(filepath.Join(legacy, "registry-sources.json")))
+	must(t, os.Remove(legacy))
+	must(t, os.Symlink(filepath.Join(t.TempDir(), "missing"), legacy))
+	put(t, filepath.Join(c.repo, ".harness-sources.json"), fixtureSourceRegistry)
+	if _, err := sourceStatusRows(c); err == nil || !strings.Contains(err.Error(), "unsafe source registry directory") {
+		t.Fatalf("want unsafe legacy directory error, got %v", err)
+	}
+}
+
+func TestSourceRegistryPinRefusesDualFilesBeforeFetch(t *testing.T) {
+	for _, alternate := range []string{fixtureSourceRegistry, "{}"} {
+		c := fixtureConfig(t)
+		current := filepath.Join(c.repo, ".harness-sources.json")
+		legacy := filepath.Join(c.repo, "source/registry-sources.json")
+		put(t, current, fixtureSourceRegistry)
+		put(t, legacy, alternate)
+		t.Setenv("PATH", t.TempDir())
+
+		err := pinSource(c, []string{"fixture", strings.Repeat("b", 40)})
+		if err == nil || !strings.Contains(err.Error(), "source registries") {
+			t.Fatalf("want dual-registry error, got %v", err)
+		}
+		assertSourceRegistryContents(t, current, fixtureSourceRegistry)
+		assertSourceRegistryContents(t, legacy, alternate)
+		if exists(filepath.Join(c.state, "source-cache")) {
+			t.Fatal("pin modified the Source cache with two registries")
+		}
+	}
+}
+
+func TestSourceRegistryConflictDoesNotInitializeState(t *testing.T) {
+	c := fixtureConfig(t)
+	must(t, os.Remove(c.state))
+	put(t, filepath.Join(c.repo, ".harness-sources.json"), fixtureSourceRegistry)
+	t.Setenv("HARNESS_REPO", c.repo)
+	t.Setenv("HARNESS_STATE", c.state)
+	t.Setenv("HARNESS_VAULT", c.archive)
+	t.Setenv("HARNESS_AGE_KEY", c.key)
+	err := UpdateSource("fixture", strings.Repeat("b", 40))
+	if err == nil || !strings.Contains(err.Error(), "conflicting source registries") {
+		t.Fatalf("want source registry conflict, got %v", err)
+	}
+	if exists(c.state) {
+		t.Fatal("pin initialized state despite conflicting registries")
+	}
+}
+
+func TestSourceRegistryPinWritesSoleUnchangedPath(t *testing.T) {
+	newPin := strings.Repeat("b", 40)
+	archiveRoot := t.TempDir()
+	put(t, filepath.Join(archiveRoot, "skills/fixture/SKILL.md"),
+		"---\nname: fixture\ndescription: Fixture.\n---\nBody.\n")
+	archive, err := pack(archiveRoot)
+	must(t, err)
+	archivePath := filepath.Join(t.TempDir(), "fixture.tar")
+	put(t, archivePath, string(archive))
+	bin := t.TempDir()
+	git := `#!/bin/sh
+case " $* " in
+  *' fetch '*) if test -n "$HARNESS_FIXTURE_EDIT"; then printf '{}' > "$HARNESS_FIXTURE_EDIT"; fi;;
+  *' rev-parse '*) printf '%s\n' "$HARNESS_FIXTURE_PIN";;
+  *' archive '*) cat "$HARNESS_FIXTURE_ARCHIVE";;
+esac
+`
+	must(t, os.WriteFile(filepath.Join(bin, "git"), []byte(git), 0700))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("HARNESS_FIXTURE_PIN", newPin)
+	t.Setenv("HARNESS_FIXTURE_ARCHIVE", archivePath)
+	t.Setenv("HARNESS_FIXTURE_EDIT", "")
+
+	for _, name := range []string{".harness-sources.json", "source/registry-sources.json"} {
+		t.Run(name, func(t *testing.T) {
+			c := fixtureConfig(t)
+			legacy := filepath.Join(c.repo, "source/registry-sources.json")
+			must(t, os.Remove(legacy))
+			path := filepath.Join(c.repo, name)
+			put(t, path, fixtureSourceRegistry)
+			must(t, pinSource(c, []string{"fixture", newPin}))
+			contents, err := readRegular(path)
+			must(t, err)
+			var pins map[string]source
+			must(t, json.Unmarshal(contents, &pins))
+			if pins["fixture"].Revision != newPin || !sourceCacheNamePattern.MatchString(pins["fixture"].ReviewedTree) {
+				t.Fatalf("updated pin and reviewed digest missing: %+v", pins)
+			}
+			if name == ".harness-sources.json" && exists(legacy) {
+				t.Fatal("pin recreated the legacy registry")
+			}
+			if name != ".harness-sources.json" && exists(filepath.Join(c.repo, ".harness-sources.json")) {
+				t.Fatal("pin migrated the registry")
+			}
+		})
+	}
+	t.Run("edited while fetching", func(t *testing.T) {
+		c := fixtureConfig(t)
+		path := filepath.Join(c.repo, "source/registry-sources.json")
+		put(t, path, fixtureSourceRegistry)
+		t.Setenv("HARNESS_FIXTURE_EDIT", path)
+		err := pinSource(c, []string{"fixture", newPin})
+		if err == nil || !strings.Contains(err.Error(), "source registry changed during pin") {
+			t.Fatalf("want concurrent edit error, got %v", err)
+		}
+		assertSourceRegistryContents(t, path, "{}")
+		if exists(filepath.Join(c.state, "source-cache")) {
+			t.Fatal("pin cached a candidate after the Source registry changed")
+		}
+	})
+}
+
+func assertSourceRegistryContents(t *testing.T, path, want string) {
+	t.Helper()
+	contents, err := os.ReadFile(path)
+	if want == "" && os.IsNotExist(err) {
+		return
+	}
+	must(t, err)
+	if string(contents) != want {
+		t.Fatalf("registry changed: %s", filepath.Base(path))
+	}
+}
+
 func TestSourcePinAndCollision(t *testing.T) {
 	c := fixtureConfig(t)
 	fixtureTree(t, c.workspace)

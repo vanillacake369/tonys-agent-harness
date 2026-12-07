@@ -1,11 +1,28 @@
 package core
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestRuntimeProjectsEmbeddedToolContract(t *testing.T) {
+	target := t.TempDir()
+	must(t, toolProject(target))
+	for legacy, projected := range map[string]string{
+		"git-evidence.json": "tool.json", "git-evidence.schema.json": "tool-contract.schema.json",
+	} {
+		want, err := os.ReadFile(filepath.Join("../contract", legacy))
+		must(t, err)
+		got, err := os.ReadFile(filepath.Join(target, projected))
+		must(t, err)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("projected tool contract changed bytes: %s", projected)
+		}
+	}
+}
 
 func TestRuntimeActivation(t *testing.T) {
 	c := fixtureConfig(t)

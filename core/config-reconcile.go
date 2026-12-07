@@ -2,10 +2,8 @@ package core
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,16 +211,14 @@ func reconcileWithOptions(c config, cmd string, quiet bool, req ReconcileRequest
 	}
 	var editing = exists(c.workspace)
 	var archiveBase string
+	var err error
 	if editing {
-		if _, err := checkWorkspaceBase(c); err != nil {
-			return err
-		}
+		archiveBase, err = checkWorkspaceBase(c)
 	} else {
-		var err error
 		archiveBase, err = currentArchiveFingerprint(c)
-		if err != nil {
-			return err
-		}
+	}
+	if err != nil {
+		return err
 	}
 	stage, err := stageCreate(c)
 	if err != nil {
@@ -270,7 +266,8 @@ func reconcileWithOptions(c config, cmd string, quiet bool, req ReconcileRequest
 		return err
 	}
 	if cmd == "lock" {
-		return lockCommit(c, stage, before, after)
+		_, err = lockCommit(c, stage, before, after)
+		return err
 	}
 	changed := !bytes.Equal(before, after)
 	if editing {
@@ -303,58 +300,47 @@ func deploymentNodes(c config, root string) (map[string]node, error) {
 편집본의 변경 여부를 확인하고 왕복 검증된 암호문을 먼저 저장한다.
 저장 전후 편집본이 달라졌다면 원본을 삭제하지 않는다.
 */
-func lockCommit(c config, stage string, before, after []byte) (resultErr error) {
+func lockCommit(c config, stage string, before, after []byte) (written bool, resultErr error) {
 	lock, err := vaultOperationLock(c)
 	if err != nil {
-		return err
+		return written, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	baseline, err := checkWorkspaceBase(c)
 	if err != nil {
-		return err
+		return written, err
 	}
 	current, err := pack(c.workspace)
 	if err != nil {
-		return err
+		return written, err
 	}
 	if !bytes.Equal(before, current) {
-		return errors.New("workspace changed; retry after closing editor")
+		return written, errors.New("workspace changed; retry after closing editor")
 	}
 	changed, err := archiveChanged(c, filepath.Join(stage, "previous"), after)
 	if err != nil {
-		return err
+		return written, err
 	}
 	if changed {
 		err = seal(c, after, baseline)
+		written = err == nil || errors.Is(err, errAtomicWriteDurability)
 	} else {
 		err = verifyArchiveFingerprint(c, baseline)
 	}
 	if err != nil {
-		return err
+		return written, err
 	}
 	current, err = pack(c.workspace)
 	if err != nil {
-		return err
+		return written, err
 	}
 	if !bytes.Equal(before, current) {
-		return errors.New("workspace changed during commit; original retained")
+		return written, errors.New("workspace changed during commit; original retained")
 	}
 	if err = os.RemoveAll(c.workspace); err != nil {
-		return err
+		return written, err
 	}
-	return os.Remove(workspaceBasePath(c))
-}
-
-type deployment struct {
-	stage, root, archiveBase                    string
-	nodes                                       map[string]node
-	plain, before                               []byte
-	changed, plan, editing, jsonOutput, verbose bool
-	providersChanged                            bool
-	skipProviders                               []string
-	providerChecks                              []providerCheck
-	providerTargets                             []providerTarget
-	settings                                    providerSettingsResult
+	return written, os.Remove(workspaceBasePath(c))
 }
 
 func archiveChanged(c config, path string, after []byte) (bool, error) {
@@ -369,115 +355,6 @@ func archiveChanged(c config, path string, after []byte) (bool, error) {
 	}
 	before, err := pack(path)
 	return !bytes.Equal(before, after), err
-}
-
-func deploy(c config, d deployment) error {
-	if err := existingPrivateDir(c.runtime); err != nil {
-		return err
-	}
-	live, err := livePath(c)
-	if err != nil {
-		return err
-	}
-	staleActivation, err := activationLink(c)
-	if err != nil {
-		return err
-	}
-	target := filepath.Join(d.stage, "bundle")
-	if err = runtimeBuild(c, d.root, target, d.nodes); err != nil {
-		return err
-	}
-	desired, err := digest(target)
-	if err != nil {
-		return err
-	}
-	actual := ""
-	if live != "" {
-		actual, err = digest(live)
-		if err != nil {
-			return err
-		}
-	}
-	drift := desired != actual || staleActivation != ""
-	changes, err := runtimeDiff(live, target)
-	if err != nil {
-		return err
-	}
-	options := providerPlanOptions{preview: d.plan, skip: d.skipProviders, nodes: d.nodes}
-	plan, err := providerPreflight(c, target, options)
-	if err != nil {
-		return err
-	}
-	d.providersChanged = plan.changed
-	d.providerChecks, d.providerTargets = plan.checks, plan.targets
-	native, err := planClaudeOutport(c, d.skipProviders)
-	d.settings = native.result
-	if err != nil {
-		d.settings.Result, d.settings.Reason = "BLOCKED", PublicError(err)
-		return errors.Join(deploymentReport(d, drift, changes), fmt.Errorf("Claude settings preflight: %w", err))
-	}
-
-	if d.plan {
-		return deploymentReport(d, drift, changes)
-	}
-	if err = privateDir(c.runtime); err != nil {
-		return err
-	}
-	if err = commitDeployment(c, d); err != nil {
-		return err
-	}
-	if drift {
-		err = runtimeActivate(c, target)
-	} else {
-		err = runtimeCleanup(c, live)
-	}
-	if err != nil {
-		failure := fmt.Errorf("vault phase completed; runtime activation or cleanup incomplete: %s; "+
-			"retry harness apply", PublicError(err))
-		return deploymentSettingsDeferred(d, drift, changes, "runtime", failure)
-	}
-	if err = providerReconcile(c, plan.targets); err != nil {
-		failure := fmt.Errorf("runtime committed; %s", PublicError(err))
-		return deploymentSettingsDeferred(d, drift, changes, "provider links", failure)
-	}
-	if err = native.apply(c); err != nil {
-		d.settings = native.result
-		if d.settings.Result != "RENDERER_READY" {
-			d.settings.Result = "INCOMPLETE"
-		}
-		d.settings.Reason = PublicError(err)
-		reportErr := deploymentReport(d, drift, changes)
-		return errors.Join(reportErr, fmt.Errorf("vault, runtime and provider link phases completed; "+
-			"Claude settings phase incomplete: %s; retry harness apply", PublicError(err)))
-	}
-	d.settings = native.result
-	return deploymentReport(d, drift, changes)
-}
-
-func deploymentSettingsDeferred(d deployment, drift bool, changes changeSet, phase string, cause error) error {
-	if d.settings.Name == "" || d.settings.Result == "SKIPPED" {
-		return cause
-	}
-	d.settings.Result = "DEFERRED"
-	d.settings.Reason = phase + " phase incomplete"
-	return errors.Join(deploymentReport(d, drift, changes), cause)
-}
-
-// apply는 열린 편집본도 명시적으로 저장하고 배포한다.
-// Runtime 후보 검증 후에만 암호문을 교체한다.
-func commitDeployment(c config, d deployment) (resultErr error) {
-	if d.editing {
-		return lockCommit(c, d.stage, d.before, d.plain)
-	}
-	if !d.changed {
-		return nil
-	}
-	lock, err := vaultOperationLock(c)
-	if err != nil {
-		return err
-	}
-	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
-	return seal(c, d.plain, d.archiveBase)
 }
 
 // 편집기를 정상 종료한 경우에만 저장과 배포를 진행한다.
@@ -510,95 +387,6 @@ func editTarget(c config, target string, apply bool) error {
 	return reconcile(c, "sync")
 }
 
-func deploymentReport(d deployment, drift bool, changes changeSet) error {
-	return deploymentReportTo(d, drift, changes, os.Stdout)
-}
-
-func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.Writer) error {
-	var outcome = "UP_TO_DATE"
-	switch {
-	case d.settings.Result == "BLOCKED":
-		outcome = "BLOCKED"
-	case d.settings.Result == "INCOMPLETE" || d.settings.Result == "RENDERER_READY" || d.settings.Result == "DEFERRED":
-		outcome = "INCOMPLETE"
-	case d.plan:
-		outcome = "PLANNED"
-	case d.changed || drift || d.providersChanged || d.settings.Result == "APPLIED":
-		outcome = "APPLIED"
-	}
-	if !d.jsonOutput {
-		fmt.Fprintf(output, "%s source_changed=%t runtime_changed=%t added=%d removed=%d modified=%d\n", outcome,
-			d.changed, drift, changes.Added, changes.Removed, changes.Modified)
-		fmt.Fprintf(output, "providers_changed=%t\n", d.providersChanged)
-	}
-	if d.verbose && !d.jsonOutput {
-		for _, item := range changes.Details {
-			fmt.Fprintf(output, "%s %s\n", item.Action, item.ID)
-		}
-	}
-
-	if !d.jsonOutput {
-		writeProviderReport(output, d)
-		return nil
-	}
-	report := map[string]any{
-		"schema_version": 1, "plan": d.plan, "source_changed": d.changed, "runtime_changed": drift,
-		"added": changes.Added, "removed": changes.Removed, "modified": changes.Modified,
-		"details": reportDetails(d, changes), "providers_changed": d.providersChanged, "outcome": outcome,
-	}
-	if len(d.providerChecks) != 0 {
-		report["provider_checks"] = providerReportRows(d)
-	}
-	if d.settings.Name != "" {
-		report["provider_settings"] = []providerSettingsResult{d.settings}
-	}
-	return json.NewEncoder(output).Encode(report)
-}
-
-func writeProviderReport(output io.Writer, d deployment) {
-	for _, row := range providerReportRows(d) {
-		fmt.Fprintf(output, "provider=%s approved=%t result=%s conflicts=%d\n",
-			row.Name, row.Approved, row.Result, row.Conflicts)
-		if row.Reason != "" || len(row.Details) > 0 {
-			fmt.Fprintln(output, row.diagnostic())
-		}
-	}
-	if d.settings.Name != "" {
-		fmt.Fprintf(output, "provider_settings=%s result=%s profile=%q keys=%s\n",
-			d.settings.Name, d.settings.Result, d.settings.Profile, strings.Join(d.settings.Keys, ","))
-		if d.settings.Backup != "" {
-			fmt.Fprintf(output, "Backup: %s\n", d.settings.Backup)
-		}
-		if d.settings.Reason != "" {
-			fmt.Fprintln(output, d.settings.Reason)
-		}
-	}
-	if d.plan || d.settings.Result == "BLOCKED" || d.settings.Result == "DEFERRED" {
-		return
-	}
-	for _, target := range d.providerTargets {
-		fmt.Fprintf(output, "provider=%s result=CONNECTED\n", target.name)
-	}
-}
-
-func providerReportRows(d deployment) []providerCheck {
-	if d.verbose {
-		return d.providerChecks
-	}
-	checks := slices.Clone(d.providerChecks)
-	for i := range checks {
-		checks[i].Details = nil
-	}
-	return checks
-}
-
-func reportDetails(d deployment, changes changeSet) []changeDetail {
-	if !d.verbose {
-		return nil
-	}
-	return changes.Details
-}
-
 func targetValid(target string) bool {
 	kind, id, ok := strings.Cut(target, "/")
 	return ok && slices.Contains([]string{"agent", "dag", "skill", "tool"}, kind) && idValid(id)
@@ -607,13 +395,20 @@ func targetValid(target string) bool {
 func Edit(target string) error { return EditWorkspace(target, true) }
 
 func EditWorkspace(target string, apply bool) error {
+	return NewApplication().editWorkspace(target, apply)
+}
+
+func (a Application) editWorkspace(target string, apply bool) error {
 	if target != "" && !targetValid(target) {
 		return errors.New("invalid capability target")
 	}
 	if target == "" && !terminalInput() {
 		return errors.New("non-interactive edit requires kind/id")
 	}
-	return withInitializedState(func(c config) error { return editTarget(c, target, apply) })
+	return withInitializedState(func(c config) error {
+		c.native = a.nativeAdapters()
+		return editTarget(c, target, apply)
+	})
 }
 
 type ReconcileRequest struct {
@@ -622,11 +417,16 @@ type ReconcileRequest struct {
 }
 
 func Reconcile(req ReconcileRequest) error {
+	return NewApplication().runReconcile(req)
+}
+
+func (a Application) runReconcile(req ReconcileRequest) error {
 	cmd := "sync"
 	if req.Plan {
 		cmd = "plan"
 	}
 	return withInitializedState(func(c config) error {
+		c.native = a.nativeAdapters()
 		return reconcileWithOptions(c, cmd, false, req)
 	})
 }

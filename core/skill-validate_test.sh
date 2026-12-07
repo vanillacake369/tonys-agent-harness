@@ -2,7 +2,7 @@
 set -euo pipefail
 root=${HARNESS_ROOT:-$(cd "$(dirname "$0")/.." && pwd -P)}
 validator=${1:-$root/core/skill-validate.sh}
-sample=${2:-$root/tests/fixtures/skill-layout/harness-smoke}
+sample=${2:-$root/core/testdata/skill-layout/harness-smoke}
 fixture=$(mktemp -d)
 trap 'rm -rf "$fixture"' EXIT
 cp -R "$sample" "$fixture/harness-smoke"

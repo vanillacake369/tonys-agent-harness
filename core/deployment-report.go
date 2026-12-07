@@ -1,0 +1,115 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+)
+
+func deploymentReport(d deployment, drift bool, changes changeSet) error {
+	return deploymentReportTo(d, drift, changes, os.Stdout)
+}
+
+func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.Writer) error {
+	var outcome = "UP_TO_DATE"
+	switch {
+	case d.settingsBlocked:
+		outcome = "BLOCKED"
+	case d.phases != nil || d.hasNativeResult("INCOMPLETE"):
+		outcome = "INCOMPLETE"
+	case d.plan:
+		outcome = "PLANNED"
+	case d.changed || drift || d.providersChanged || d.hasNativeResult("APPLIED"):
+		outcome = "APPLIED"
+	}
+	if !d.jsonOutput {
+		fmt.Fprintf(output, "%s source_changed=%t runtime_changed=%t added=%d removed=%d modified=%d\n", outcome,
+			d.changed, drift, changes.Added, changes.Removed, changes.Modified)
+		fmt.Fprintf(output, "providers_changed=%t\n", d.providersChanged)
+		if d.phases != nil {
+			fmt.Fprintf(output, "vault=%s runtime=%s provider_links=%s failed_stage=%q\n",
+				d.phases.Vault, d.phases.Runtime, d.phases.ProviderLinks, d.phases.Failed)
+		}
+	}
+	if d.verbose && !d.jsonOutput {
+		for _, item := range changes.Details {
+			fmt.Fprintf(output, "%s %s\n", item.Action, item.ID)
+		}
+	}
+
+	if !d.jsonOutput {
+		writeProviderReport(output, d)
+		return nil
+	}
+	report := map[string]any{
+		"schema_version": 1, "plan": d.plan, "source_changed": d.changed, "runtime_changed": drift,
+		"added": changes.Added, "removed": changes.Removed, "modified": changes.Modified,
+		"details": reportDetails(d, changes), "providers_changed": d.providersChanged, "outcome": outcome,
+	}
+	if len(d.providerChecks) != 0 {
+		report["provider_checks"] = providerReportRows(d)
+	}
+	if len(d.settings) != 0 {
+		report["provider_settings"] = d.settings
+	}
+	if d.phases != nil {
+		report["phase_results"] = d.phases
+	}
+	return json.NewEncoder(output).Encode(report)
+}
+
+func writeProviderReport(output io.Writer, d deployment) {
+	for _, row := range providerReportRows(d) {
+		fmt.Fprintf(output, "provider=%s approved=%t result=%s conflicts=%d\n",
+			row.Name, row.Approved, row.Result, row.Conflicts)
+		if row.Reason != "" || len(row.Details) > 0 {
+			fmt.Fprintln(output, row.diagnostic())
+		}
+	}
+	for _, row := range d.settings {
+		fmt.Fprintf(output, "provider_settings=%s result=%s kind=%s path=%q written=%t keys=%s\n",
+			row.Name, row.Result, row.Kind, row.Path, row.Written, strings.Join(row.Keys, ","))
+		if row.Backup != "" {
+			fmt.Fprintf(output, "Backup: %s\n", row.Backup)
+		}
+		if row.Reason != "" {
+			fmt.Fprintln(output, row.Reason)
+		}
+	}
+	if d.plan || d.settingsBlocked || d.phases != nil {
+		return
+	}
+	for _, target := range d.providerTargets {
+		fmt.Fprintf(output, "provider=%s result=CONNECTED\n", target.name)
+	}
+}
+
+func (d deployment) hasNativeResult(result string) bool {
+	for _, row := range d.settings {
+		if row.Result == result {
+			return true
+		}
+	}
+	return false
+}
+
+func providerReportRows(d deployment) []providerCheck {
+	if d.verbose {
+		return d.providerChecks
+	}
+	checks := slices.Clone(d.providerChecks)
+	for i := range checks {
+		checks[i].Details = nil
+	}
+	return checks
+}
+
+func reportDetails(d deployment, changes changeSet) []changeDetail {
+	if !d.verbose {
+		return nil
+	}
+	return changes.Details
+}

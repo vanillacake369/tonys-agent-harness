@@ -3,14 +3,34 @@ package core
 import "io"
 
 // Application은 CLI 조립 경계에 노출되는 상태 없는 유스케이스 파사드다.
-type Application struct{}
+type Application struct{ registry *nativeRegistry }
 
-func NewApplication() Application { return Application{} }
+type nativeRegistry struct{ byName map[string]NativeAdapter }
 
-func (Application) ReadStatus() (StatusReport, error)        { return ReadStatus() }
-func (Application) Edit(target string) error                 { return Edit(target) }
-func (Application) Reconcile(request ReconcileRequest) error { return Reconcile(request) }
-func (Application) Lock() error                              { return Lock() }
+func NewApplication(adapters ...NativeAdapter) Application {
+	if len(adapters) == 0 {
+		return Application{}
+	}
+	byName := make(map[string]NativeAdapter, len(adapters))
+	for _, adapter := range adapters {
+		byName[adapter.Name()] = adapter
+	}
+	return Application{registry: &nativeRegistry{byName: byName}}
+}
+
+func (a Application) nativeAdapters() map[string]NativeAdapter {
+	if a.registry == nil {
+		return nil
+	}
+	return a.registry.byName
+}
+
+func (Application) ReadStatus() (StatusReport, error) { return ReadStatus() }
+func (Application) Edit(target string) error          { return Edit(target) }
+func (a Application) Reconcile(request ReconcileRequest) error {
+	return a.runReconcile(request)
+}
+func (Application) Lock() error { return Lock() }
 
 /*
 Application은 workspace 상태를 직접 보유하지 않고 기존 잠금·검증 경계에 위임한다.
@@ -29,6 +49,6 @@ func (Application) PruneSourceCache(plan bool) (SourceCachePruneResult, error) {
 
 func (Application) SetupRepository() error { return SetupRepository() }
 
-func (Application) EditWorkspace(target string, apply bool) error {
-	return EditWorkspace(target, apply)
+func (a Application) EditWorkspace(target string, apply bool) error {
+	return a.editWorkspace(target, apply)
 }

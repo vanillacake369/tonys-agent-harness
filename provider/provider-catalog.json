@@ -27,14 +27,21 @@
       "fragment_file": "config.toml",
       "name": "codex",
       "skills_path": ".codex/skills",
-      "default": true
+      "default": true,
+      "settings": {
+        "tui.status_line": ["model-with-reasoning", "current-dir", "context-remaining"]
+      }
     },
     {
       "adapter": "kiro-json",
       "config_path": ".kiro/settings/mcp.json",
       "fragment_file": "mcp.json",
       "name": "kiro",
-      "skills_path": ".kiro/skills"
+      "skills_path": ".kiro/skills",
+      "settings": {
+        "chat.statusLine.tui": { "usage": true, "credits": true },
+        "chat.statusLine.lite": { "usage": true, "credits": true }
+      }
     }
   ],
   "plugins": {

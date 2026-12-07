@@ -117,9 +117,9 @@ func nodeRead(c config, root, kind, name, path string) (node, error) {
 	}
 	if kind == "tool" && name == "tool-git-evidence" {
 		if err = contractCheck(
-			c, "tool-contract-validate.sh", filepath.Join(c.repo, "contract/git-evidence.json"),
+			c, "tool-contract-validate.sh", filepath.Join(c.validatorDir, "git-evidence.json"),
 			filepath.Join(filepath.Dir(path), "TOOL.md"), path,
-			filepath.Join(c.repo, "contract/git-evidence.schema.json"), filepath.Dir(root),
+			filepath.Join(c.validatorDir, "git-evidence.schema.json"), filepath.Dir(root),
 		); err != nil {
 			return n, err
 		}
@@ -134,10 +134,20 @@ func nodeRead(c config, root, kind, name, path string) (node, error) {
 
 // 종류별 선언을 동일한 ID 공간에 등록한다.
 // 중복과 잘못된 파일 구조를 Graph 계산보다 먼저 거부한다.
-func nodesRead(c config, root string) (map[string]node, error) {
+func nodesRead(c config, root string) (_ map[string]node, resultErr error) {
 	jobs, err := nodeJobs(root)
 	if err != nil {
 		return nil, err
+	}
+	if c.validatorDir == "" {
+		stage, err := os.MkdirTemp(c.state, "stage-validator-")
+		if err != nil {
+			return nil, err
+		}
+		defer cleanupPath(&resultErr, stage)
+		if err = prepareValidators(&c, stage); err != nil {
+			return nil, err
+		}
 	}
 	results := nodeResults(c, root, jobs)
 	nodes := make(map[string]node, len(results))
@@ -153,20 +163,10 @@ func nodesRead(c config, root string) (map[string]node, error) {
 	if err := relationsValidate(nodes); err != nil {
 		return nil, err
 	}
-	return nodes, toolAccessRead(c, nodes)
+	return nodes, toolAccessRead(nodes)
 }
 
-func dagStageReferences(c config, root, dir string) (_ []string, resultErr error) {
-	if c.validatorDir == "" {
-		stage, err := os.MkdirTemp(c.state, "stage-dag-")
-		if err != nil {
-			return nil, err
-		}
-		defer cleanupPath(&resultErr, stage)
-		if err = prepareValidators(&c, stage); err != nil {
-			return nil, err
-		}
-	}
+func dagStageReferences(c config, root, dir string) ([]string, error) {
 	legacy := filepath.Join(dir, "dag-contract.schema.json")
 	if !exists(legacy) {
 		legacy = ""
@@ -198,11 +198,8 @@ type toolAccess struct {
 	Availability string `json:"availability"`
 }
 
-func toolAccessRead(c config, nodes map[string]node) error {
-	data, err := readRegular(filepath.Join(c.repo, "contract/local-access.json"))
-	if os.IsNotExist(err) {
-		return nil
-	}
+func toolAccessRead(nodes map[string]node) error {
+	data, err := validatorAssets.ReadFile("tool-access.json")
 	if err != nil {
 		return err
 	}
@@ -211,7 +208,7 @@ func toolAccessRead(c config, nodes map[string]node) error {
 		Tools   map[string]toolAccess `json:"tools"`
 	}
 	if err = json.Unmarshal(data, &catalog); err != nil || catalog.Version != 1 {
-		return errors.New("invalid local tool access catalog")
+		return errors.New("invalid tool access catalog")
 	}
 	for id, access := range catalog.Tools {
 		n, ok := nodes[id]

@@ -362,61 +362,70 @@ func providerRuntimeNodes(live string) map[string]node {
 	return nodes
 }
 
-func providerApply(c config, link string, ids []string) error {
+func providerApply(c config, link string, ids []string) (changed bool, resultErr error) {
 	if err := providerPathReady(c, link); err != nil {
-		return err
+		return changed, err
 	}
 	state, _, err := inspectProviderIDs(c, link, ids)
 	if err != nil {
-		return err
+		return changed, err
 	}
 	if state == providerConflict {
-		return errors.New("provider skill paths changed after preflight")
+		return changed, errors.New("provider skill paths changed after preflight")
 	}
 	if state == providerConnected {
-		return nil
+		return changed, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
-		return err
+		return changed, err
 	}
 	if err := providerSafeDir(filepath.Dir(link)); err != nil {
-		return err
+		return changed, err
 	}
 	if err := os.MkdirAll(link, 0700); err != nil {
-		return err
+		return changed, err
 	}
 	if err := providerSafeDir(link); err != nil {
-		return err
+		return changed, err
 	}
 	for _, id := range ids {
-		if err = providerAdd(c, link, id); err != nil {
-			return err
+		added, err := providerAddObserved(c, link, id)
+		if err != nil {
+			return changed, err
 		}
+		changed = changed || added
 	}
 	stale, err := providerStale(c, link, ids)
 	if err != nil {
-		return err
+		return changed, err
 	}
 	for _, path := range stale {
 		if err = providerRemove(c, path); err != nil {
-			return err
+			return changed, err
 		}
+		changed = true
 	}
 	state, _, err = inspectProviderIDs(c, link, ids)
 	if err != nil {
-		return err
+		return changed, err
 	}
 	if state != providerConnected {
-		return errors.New("provider reconciliation incomplete")
+		return changed, errors.New("provider reconciliation incomplete")
 	}
-	return nil
+	return changed, nil
 }
 func providerAdd(c config, link, id string) error {
+	_, err := providerAddObserved(c, link, id)
+	return err
+}
+
+func providerAddObserved(c config, link, id string) (bool, error) {
 	path := filepath.Join(link, id)
 	if providerOwned(c, path) {
-		return nil
+		return false, nil
 	}
-	return os.Symlink(filepath.Join(c.runtime, "skills", id), path)
+	err := os.Symlink(filepath.Join(c.runtime, "skills", id), path)
+	return err == nil, err
 }
 func providerRemove(c config, path string) error {
 	if !providerOwned(c, path) {
@@ -430,26 +439,41 @@ func providerRemove(c config, path string) error {
 이미 적용된 Runtime과 소유 링크는 다음 apply에서 재사용한다.
 */
 func providerReconcile(c config, targets []providerTarget) error {
+	_, err := providerReconcileObserved(c, targets)
+	return err
+}
+
+type providerLinkProgress struct {
+	Changed   bool     `json:"changed"`
+	Completed []string `json:"completed,omitempty"`
+	Failed    string   `json:"failed,omitempty"`
+	Pending   []string `json:"pending,omitempty"`
+}
+
+func providerReconcileObserved(c config, targets []providerTarget) (providerLinkProgress, error) {
+	var progress providerLinkProgress
 	if len(targets) == 0 {
-		return nil
+		return progress, nil
 	}
 	live, err := livePath(c)
 	if err != nil {
-		return err
+		return progress, err
 	}
 	ids, err := providerIDs(live)
 	if err != nil {
-		return err
+		return progress, err
 	}
-	var completed []string
 	for i, target := range targets {
-		if err = providerApply(c, target.link, ids); err != nil {
-			return fmt.Errorf("provider sync completed=%v failed=%s pending=%v: %s; retry harness apply",
-				completed, target.name, providerTargetNames(targets[i+1:]), PublicError(err))
+		changed, err := providerApply(c, target.link, ids)
+		progress.Changed = progress.Changed || changed
+		if err != nil {
+			progress.Failed, progress.Pending = target.name, providerTargetNames(targets[i+1:])
+			return progress, fmt.Errorf("provider sync completed=%v failed=%s pending=%v: %s; retry harness apply",
+				progress.Completed, progress.Failed, progress.Pending, PublicError(err))
 		}
-		completed = append(completed, target.name)
+		progress.Completed = append(progress.Completed, target.name)
 	}
-	return nil
+	return progress, nil
 }
 
 func providerTargetNames(targets []providerTarget) []string {

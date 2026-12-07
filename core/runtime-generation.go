@@ -59,7 +59,7 @@ func runtimeNode(c config, root, target string, n node, description string) erro
 		return err
 	}
 	if id == "tool-git-evidence" {
-		return toolProject(c, target)
+		return toolProject(target)
 	}
 	return nil
 }
@@ -128,13 +128,13 @@ func runtimeAgentProfile(c config, target, id, description string) error {
 	return os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte(body), 0600)
 }
 
-func toolProject(c config, target string) error {
+func toolProject(target string) error {
 	files := map[string]string{
 		"git-evidence.json":        "tool.json",
 		"git-evidence.schema.json": "tool-contract.schema.json",
 	}
 	for from, to := range files {
-		b, err := readRegular(filepath.Join(c.repo, "contract", from))
+		b, err := validatorAssets.ReadFile(from)
 		if err != nil {
 			return err
 		}

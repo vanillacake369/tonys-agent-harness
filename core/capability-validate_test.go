@@ -90,23 +90,19 @@ func TestSkillValidatorIntegration(t *testing.T) {
 func TestDAGProjectsStageCapabilitiesIntegration(t *testing.T) {
 	integrationOnly(t)
 
-	// 리뷰 DAG와 로컬에 선언한 증거 수집 도구를 준비한다.
+	// 공개 fixture의 리뷰 DAG와 증거 수집 도구를 준비한다.
 	c := fixtureConfig(t)
 	root := c.workspace
 	must(t, emptyTree(root))
-	fixture := "../tests/fixtures/review/capability"
+	fixture := "testdata/review/capability"
 	dir := filepath.Join(root, "dag/dag-review")
 	must(t, copyTree(filepath.Join(fixture, "dag/dag-review"), dir))
 	must(t, copyTree(filepath.Join(fixture, "skill/skill-review-evidence"),
 		filepath.Join(root, "skill/skill-review-evidence")))
-	skill := filepath.Join(root, "skill/skill-review-evidence/SKILL.md")
-	skillDoc, err := os.ReadFile(skill)
-	must(t, err)
-	put(t, skill, strings.ReplaceAll(string(skillDoc), "tool-git-evidence", "evidence"))
-	put(t, filepath.Join(c.repo, "contract/local-access.json"),
-		`{"schema_version":1,"tools":{"evidence":{"method":"cli","availability":"Requires Git."}}}`)
-	put(t, filepath.Join(root, "tool/evidence/SKILL.md"),
-		"---\nname: evidence\ndescription: Synthetic evidence tool.\n---\n\nEvidence.\n")
+	must(t, copyTree(filepath.Join(fixture, "tool/tool-git-evidence"),
+		filepath.Join(root, "tool/tool-git-evidence")))
+	put(t, filepath.Join(c.repo, "contract/git-evidence.json"), "invalid legacy contract")
+	put(t, filepath.Join(c.repo, "contract/local-access.json"), "invalid legacy tool catalog")
 	must(t, os.Remove(filepath.Join(dir, "dag-contract.schema.json")))
 	path := filepath.Join(dir, "DAG.yaml")
 	body, err := os.ReadFile(path)
@@ -115,7 +111,7 @@ func TestDAGProjectsStageCapabilitiesIntegration(t *testing.T) {
 		name, tool string
 		wantError  bool
 	}{
-		{name: "declared tool", tool: "evidence"},
+		{name: "declared tool", tool: "tool-git-evidence"},
 		{name: "missing tool", tool: "missing-tool", wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -135,10 +131,12 @@ func TestDAGProjectsStageCapabilitiesIntegration(t *testing.T) {
 				return
 			}
 			must(t, err)
-			if strings.Join(nodes["dag-review"].Hints, ",") != "evidence" {
+			if strings.Join(nodes["dag-review"].Hints, ",") != "tool-git-evidence" {
 				t.Fatalf("missing stage-to-tool graph edge: %+v", nodes["dag-review"])
 			}
-			if nodes["evidence"].Execution == nil || nodes["evidence"].Execution.Method != "cli" {
+			execution := nodes["tool-git-evidence"].Execution
+			if execution == nil || execution.Method != "script" ||
+				!strings.Contains(execution.Availability, "bundled") {
 				t.Fatal("tool execution method is missing from the graph")
 			}
 		})

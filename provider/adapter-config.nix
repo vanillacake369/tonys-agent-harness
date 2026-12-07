@@ -73,12 +73,32 @@ let
     else if name == "vimInsertModeRemaps"
     then
       builtins.isAttrs value
-      && builtins.all (pair: builtins.match "[ -~]{2}" pair != null && value.${pair} == "<Esc>")
+      && builtins.all (pair: pair == "jj" && value.${pair} == "<Esc>")
       (builtins.attrNames value)
     else false;
+  providerSettings = name: let
+    matches = builtins.filter (provider: provider.name == name) providers;
+  in
+    if matches == [] then {} else (builtins.head matches).settings or {};
+  codexPrefs = providerSettings "codex";
+  validCodexItem = item: builtins.elem item ["model-with-reasoning" "current-dir" "context-remaining"];
+  codexStatusLine =
+    if codexPrefs == {} then []
+    else if builtins.attrNames codexPrefs == ["tui.status_line"]
+    && builtins.isList codexPrefs."tui.status_line" && codexPrefs."tui.status_line" != []
+    && builtins.all validCodexItem codexPrefs."tui.status_line"
+    then ["status_line = ${builtins.toJSON codexPrefs."tui.status_line"}"]
+    else throw "Invalid Codex status line declaration";
+  kiroPrefs = providerSettings "kiro";
+  validKiroSegments = segments:
+    builtins.isAttrs segments
+    && builtins.all (key:
+      builtins.elem key ["date" "time" "usage" "credits" "sessionCredits"] && builtins.isBool segments.${key})
+    (builtins.attrNames segments);
   codex =
     builtins.concatStringsSep "\n" (
       ["[tui]"]
+      ++ codexStatusLine
       ++ builtins.concatLists (
         map (name: [
           "[mcp_servers.${name}]"
@@ -114,7 +134,13 @@ in {
     if builtins.all (provider: builtins.isString (provider.name or null) && provider.name != "") catalog.providers
     && builtins.length claude == 1 && builtins.isAttrs settings
     && builtins.all validClaudePreference (builtins.attrNames settings)
-    then settings
+    then settings // builtins.fromJSON (builtins.readFile ./claude-settings-defaults.json)
     else throw "Invalid Claude settings declaration";
+  kiroSettings =
+    if builtins.all (key:
+      builtins.elem key ["chat.statusLine.tui" "chat.statusLine.lite"] && validKiroSegments kiroPrefs.${key})
+    (builtins.attrNames kiroPrefs)
+    then kiroPrefs
+    else throw "Invalid Kiro status line declaration";
   plugins = catalog.plugins;
 }
