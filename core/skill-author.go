@@ -10,7 +10,12 @@ import (
 	"strings"
 )
 
-var authoredSkillID = regexp.MustCompile(`^skl-(pre|mid|post)-[a-z0-9]+(-[a-z0-9]+)*-(ljh|vpplab)$`)
+const authoredSkillOwners = `ljh-vpp|ljh`
+
+var authoredSkillID = regexp.MustCompile(
+	`^skl-(?:pre|mid|post)-([a-z0-9]+(?:-[a-z0-9]+)*)-(?:` + authoredSkillOwners + `)$`,
+)
+var authoredSkillOwnerSuffix = regexp.MustCompile(`(?:^|-)(?:` + authoredSkillOwners + `)$`)
 
 /*
 초안은 사용자가 지정한 디렉터리에만 생성한다.
@@ -21,8 +26,13 @@ func (Application) ScaffoldSkill(target, output string) (path string, resultErr 
 	if !ok || !idValid(id) {
 		return "", errors.New("expected skill/<id> with a valid capability ID")
 	}
-	if !authoredSkillID.MatchString(id) {
-		return "", errors.New("new skill IDs must follow skl-{pre|mid|post}-<purpose>-{ljh|vpplab}")
+	parts := authoredSkillID.FindStringSubmatch(id)
+	if parts == nil {
+		return "", errors.New("new local skill IDs must follow skl-{pre|mid|post}-<purpose>-{ljh|ljh-vpp}")
+	}
+	purpose := parts[1]
+	if purpose == "skl" || strings.HasPrefix(purpose, "skl-") || authoredSkillOwnerSuffix.MatchString(purpose) {
+		return "", errors.New("skill purpose must not repeat the skl prefix or end with an ownership suffix")
 	}
 	if output == "" {
 		return "", errors.New("an output directory is required")
@@ -41,14 +51,14 @@ func (Application) ScaffoldSkill(target, output string) (path string, resultErr 
 			cleanupPath(&resultErr, created)
 		}
 	}()
-	if err = writeSkillDraft(path, id); err != nil {
+	if err = writeSkillDraft(path, id, purpose); err != nil {
 		return "", err
 	}
 	return path, nil
 }
 
-func writeSkillDraft(path, id string) error {
-	words := strings.Split(id, "-")
+func writeSkillDraft(path, id, purpose string) error {
+	words := strings.Split(purpose, "-")
 	for i, word := range words {
 		words[i] = strings.ToUpper(word[:1]) + word[1:]
 	}

@@ -12,14 +12,15 @@ func TestScaffoldSkillPreservesExistingTarget(t *testing.T) {
 	app := NewApplication()
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	must(t, err)
-	path, err := app.ScaffoldSkill("skill/skl-mid-milestone-cycle-vpplab", root)
+	const id = "skl-mid-milestone-cycle-ljh-vpp"
+	path, err := app.ScaffoldSkill("skill/"+id, root)
 	must(t, err)
-	if path != filepath.Join(root, "skl-mid-milestone-cycle-vpplab") {
+	if path != filepath.Join(root, id) {
 		t.Fatalf("unexpected scaffold path: %s", path)
 	}
 	doc := filepath.Join(path, "SKILL.md")
 	put(t, doc, "existing content")
-	if _, err := app.ScaffoldSkill("skill/skl-mid-milestone-cycle-vpplab", root); !os.IsExist(err) {
+	if _, err := app.ScaffoldSkill("skill/"+id, root); !os.IsExist(err) {
 		t.Fatalf("expected collision error, got %v", err)
 	}
 	actual, err := os.ReadFile(doc)
@@ -35,13 +36,69 @@ func TestScaffoldSkillPreservesExistingTarget(t *testing.T) {
 func TestScaffoldSkillRejectsNonconformingIDs(t *testing.T) {
 	app := NewApplication()
 	root := t.TempDir()
-	for _, id := range []string{"milestone-cycle", "skl-mid-vpplab", "skl-plan-cycle-vpplab", "skl-mid-cycle"} {
+	for _, id := range []string{
+		"milestone-cycle", "skl-mid-vpplab", "skl-plan-cycle-ljh", "skl-mid-cycle", "skl-mid-ljh-vpp",
+		"skl-pre-runbook-vpplab", "skl-mid-runbook-pstack", "skl-post-runbook-ponytail",
+	} {
 		if _, err := app.ScaffoldSkill("skill/"+id, root); err == nil {
 			t.Errorf("scaffold accepted %q", id)
 		}
 		if exists(filepath.Join(root, id)) {
 			t.Errorf("scaffold created a directory for %q", id)
 		}
+	}
+}
+
+func TestScaffoldSkillAcceptsLJHVPPID(t *testing.T) {
+	const id = "skl-mid-runbook-assessment-ljh-vpp"
+	path, err := NewApplication().ScaffoldSkill("skill/"+id, t.TempDir())
+	must(t, err)
+	if filepath.Base(path) != id {
+		t.Fatalf("unexpected scaffold path: %s", path)
+	}
+}
+
+func TestScaffoldSkillKeepsIdentityOutOfSubject(t *testing.T) {
+	app := NewApplication()
+	root := t.TempDir()
+	for _, phase := range []string{"pre", "mid", "post"} {
+		for _, owner := range []string{"ljh", "ljh-vpp"} {
+			id := "skl-" + phase + "-runbook-assessment-" + owner
+			t.Run(id, func(t *testing.T) {
+				path, err := app.ScaffoldSkill("skill/"+id, root)
+				must(t, err)
+				doc, err := os.ReadFile(filepath.Join(path, "SKILL.md"))
+				must(t, err)
+				if !strings.Contains(string(doc), "name: "+id+"\n") ||
+					!strings.Contains(string(doc), "\n# Skill / Runbook Assessment\n") {
+					t.Fatalf("unexpected name or title for %s", id)
+				}
+				ui, err := os.ReadFile(filepath.Join(path, "agents/openai.yaml"))
+				must(t, err)
+				if !strings.Contains(string(ui), `display_name: "Skill / Runbook Assessment"`) ||
+					!strings.Contains(string(ui), "Use $"+id+" ") {
+					t.Fatalf("unexpected interface for %s", id)
+				}
+			})
+		}
+	}
+}
+
+func TestScaffoldSkillRejectsIdentityAsPurpose(t *testing.T) {
+	app := NewApplication()
+	root := t.TempDir()
+	for _, id := range []string{
+		"skl-mid-skl-pre-runbook-ljh", "skl-mid-ljh-ljh", "skl-mid-ljh-vpp-ljh-vpp",
+		"skl-mid-runbook-ljh-vpp-ljh", "skl-post-runbook-ljh-ljh-vpp", "skl-post-runbook-ljh-vpp-ljh-vpp",
+	} {
+		t.Run(id, func(t *testing.T) {
+			if _, err := app.ScaffoldSkill("skill/"+id, root); err == nil {
+				t.Fatalf("scaffold accepted duplicate identity in %q", id)
+			}
+			if exists(filepath.Join(root, id)) {
+				t.Fatalf("scaffold created a directory for %q", id)
+			}
+		})
 	}
 }
 

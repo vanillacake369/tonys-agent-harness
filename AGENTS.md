@@ -26,9 +26,14 @@ Do not weaken security validation or tests to make a build pass.
 
 ## Harness skill authoring
 
-- When using `skill-creator` for a new Harness skill, choose `skl-{pre|mid|post}-<purpose>-{ljh|vpplab}` before
-  scaffolding. Use `pre` for planning or discovery, `mid` for execution and `post` for review or follow-up.
-  Use `vpplab` for team skills and `ljh` for personal Harness skills.
+- When using `skill-creator` for a Harness skill, choose `skl-{pre|mid|post}-<purpose>-{ljh|ljh-vpp}`
+  before scaffolding. Use `pre` for planning or discovery, `mid` for execution and `post` for review or follow-up.
+  Use `ljh` for locally authored, VPP-independent skills and `ljh-vpp` for locally authored, VPP-specific skills.
+- Source import generates `skl-<phase>-<upstream-id>-<source>` when a phase is configured. Otherwise it keeps
+  the upstream ID. Source suffixes such as `vpplab`, `pstack`, and `ponytail` come from the import registry.
+- Express the task in `<purpose>`. A new purpose cannot start with `skl` as a token or end with an ownership
+  suffix. Use the canonical ID in frontmatter and explicit invocation, and use the purpose for the display title.
+- Preserve explicit calls to deployed IDs during a local migration. Keep pinned Source projections stable.
 - Start new Harness skills with `harness skill new <id> --output <existing-dir>`. Use the Vault
   workspace's `skill/` directory for skills managed by this Harness repository.
 - Use skill-creator to fill in the generated instructions and interface copy, then run `harness skill validate <skill-dir>`.
