@@ -47,9 +47,6 @@ fixture_git() {
 test -x "$tool" || fail MISSING_TOOL
 test -x "$validator" || fail MISSING_VALIDATOR
 test -f "$contract" && test -f "$schema" && test -f "$tool_doc" && test -f "$skill_doc" || fail MISSING_CONTRACT
-cmp -s "$contract" "$root/contract/git-evidence.json" || fail LEGACY_CONTRACT_DRIFT
-cmp -s "$schema" "$root/contract/git-evidence.schema.json" || fail LEGACY_SCHEMA_DRIFT
-cmp -s "$root/core/tool-access.json" "$root/contract/local-access.json" || fail LEGACY_TOOL_ACCESS_DRIFT
 bash "$validator" "$contract" "$tool_doc" "$skill_doc" "$schema" "$root/core/testdata/review"
 jq -e '
   .id == "tool-git-evidence" and

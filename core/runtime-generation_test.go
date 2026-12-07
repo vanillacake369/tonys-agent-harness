@@ -11,10 +11,10 @@ import (
 func TestRuntimeProjectsEmbeddedToolContract(t *testing.T) {
 	target := t.TempDir()
 	must(t, toolProject(target))
-	for legacy, projected := range map[string]string{
+	for asset, projected := range map[string]string{
 		"git-evidence.json": "tool.json", "git-evidence.schema.json": "tool-contract.schema.json",
 	} {
-		want, err := os.ReadFile(filepath.Join("../contract", legacy))
+		want, err := os.ReadFile(asset)
 		must(t, err)
 		got, err := os.ReadFile(filepath.Join(target, projected))
 		must(t, err)
