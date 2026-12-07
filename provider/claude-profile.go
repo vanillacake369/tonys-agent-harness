@@ -31,10 +31,10 @@ func migrateClaudeStatusLine(before, desired json.RawMessage, change core.Native
 		return nil, errors.New("invalid Claude statusLine")
 	}
 	command := claudeCommand(line)
-	if before == nil || command == claudeCommand(want) {
+	if before == nil || command == claudeCommand(want) || command != "" && command == change.Legacy {
 		return mergeClaudeObject(line, desired, false)
 	}
-	if command == "" || (command != change.Legacy && !managedClaudeRenderer(change, command)) {
+	if !managedClaudeRenderer(change, command) {
 		return nil, errors.New("unmanaged Claude statusLine command")
 	}
 	return mergeClaudeObject(line, desired, true)

@@ -294,7 +294,8 @@ func TestProviderConcurrentCreationDoesNotTakeOwnership(t *testing.T) {
 	for _, state := range []config{first, second} {
 		go func() {
 			<-start
-			results <- providerAdd(state, link, "shared")
+			_, err := providerAdd(state, link, "shared")
+			results <- err
 		}()
 	}
 	close(start)
@@ -319,7 +320,7 @@ func TestProviderConcurrentCreationDoesNotTakeOwnership(t *testing.T) {
 	if providerOwned(first, path) {
 		loser = second
 	}
-	if err = providerAdd(loser, link, "shared"); !os.IsExist(err) {
+	if _, err = providerAdd(loser, link, "shared"); !os.IsExist(err) {
 		t.Fatalf("retry took over the winning link: %v", err)
 	}
 	target, err := os.Readlink(path)
@@ -327,7 +328,8 @@ func TestProviderConcurrentCreationDoesNotTakeOwnership(t *testing.T) {
 	if target != winner {
 		t.Fatal("winner changed on retry")
 	}
-	must(t, providerAdd(loser, link, "disjoint"))
+	_, err = providerAdd(loser, link, "disjoint")
+	must(t, err)
 	stale, err := providerStale(loser, link, nil)
 	must(t, err)
 	if len(stale) != 1 || stale[0] != filepath.Join(link, "disjoint") {

@@ -26,7 +26,7 @@ func (a Application) nativeAdapters() map[string]NativeAdapter {
 }
 
 func (Application) ReadStatus() (StatusReport, error) { return ReadStatus() }
-func (Application) Edit(target string) error          { return Edit(target) }
+func (a Application) Edit(target string) error        { return a.EditWorkspace(target, true) }
 func (a Application) Reconcile(request ReconcileRequest) error {
 	return a.runReconcile(request)
 }

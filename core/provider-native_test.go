@@ -152,6 +152,33 @@ func TestNativeSettingsCLI(t *testing.T) {
 			t.Fatalf("reapproved endpoint missing for %s: %s %v", target, data, changedMCP)
 		}
 	}
+	movedProject := project + "-moved"
+	must(t, os.Rename(project, movedProject))
+	defer os.RemoveAll(movedProject)
+	if _, err = apply(); err == nil || exists(project) {
+		t.Fatal("apply recreated a Claude project that had moved")
+	}
+	must(t, os.Rename(movedProject, project))
+	var catalogWithoutMCP map[string]json.RawMessage
+	must(t, json.Unmarshal([]byte(updated), &catalogWithoutMCP))
+	delete(catalogWithoutMCP, "mcp_servers")
+	removed, err := json.Marshal(catalogWithoutMCP)
+	must(t, err)
+	put(t, filepath.Join(c.repo, "provider/provider-catalog.json"), string(removed))
+	out, err = setupInTerminal(binary, "\n", "\ndisable\n\ndisable\n\ndisable\n")
+	if err != nil || strings.Count(string(out), "Revoke the previous approval?") != 3 {
+		t.Fatalf("setup did not offer to revoke the removed scopes: %v\n%s", err, out)
+	}
+	converged, err := apply()
+	must(t, err)
+	require(converged, "UP_TO_DATE")
+	for _, path := range mcpFiles {
+		data, err := os.ReadFile(path)
+		must(t, err)
+		if !strings.Contains(string(data), replacement) {
+			t.Fatal("revoking a scope removed existing provider configuration")
+		}
+	}
 }
 
 type nativeFixtureAdapter struct {
@@ -275,7 +302,7 @@ func TestNativeOwnershipRequiresExplicitIdentity(t *testing.T) {
 	marker := filepath.Join(temp(t), ".harness-fixture.owner")
 	for _, malformed := range []string{"{}", "null", `{"settings":true}`} {
 		put(t, marker, malformed)
-		if _, _, err := readNativeOwnership(marker, "expected-owner", nil, false); err == nil {
+		if _, _, err := readNativeOwnership(marker, "expected-owner", nil); err == nil {
 			t.Fatalf("ownerless marker accepted: %s", malformed)
 		}
 	}
@@ -305,9 +332,70 @@ func TestNativeOwnershipRecoveryRequiresEvidence(t *testing.T) {
 	if recovered[0].result.Result != "UP_TO_DATE" || !recovered[0].owner.pendingApplied(recovered[0].before) {
 		t.Fatal("the verified candidate did not recover its ownership record")
 	}
-	put(t, target.Path, "unrelated user edit\napproved\n")
-	ambiguous, err := planNativeSettings(c, nil)
-	if err == nil || ambiguous[0].result.Result != "BLOCKED" {
-		t.Fatalf("plan inferred ownership from incomplete evidence: %v, %v", nativeResults(ambiguous), err)
+	for _, edit := range []string{"unrelated user edit\napproved\n", "unrelated user edit\n"} {
+		put(t, target.Path, edit)
+		ambiguous, err := planNativeSettings(c, nil)
+		if err == nil || ambiguous[0].result.Result != "BLOCKED" {
+			t.Errorf("plan inferred ownership after an external edit: %v, %v", nativeResults(ambiguous), err)
+		}
+	}
+}
+
+func TestClaudeApplyPreservesLegacyOwnershipForRollback(t *testing.T) {
+	c := fixtureConfig(t)
+	target := nativeFixtureTarget(t, temp(t), "settings.json")
+	target.LegacyApproval = func([]byte, string) (string, error) { return "", nil }
+	target.Merge = func(change NativeMerge, _ map[string]json.RawMessage) ([]byte, []string, error) {
+		if !change.Owned {
+			t.Error("migration lost the proof of legacy ownership")
+		}
+		return []byte("migrated\n"), []string{"settings.key"}, nil
+	}
+	c.native = map[string]NativeAdapter{"claude": nativeFixtureAdapter{"claude", []NativeTarget{target}}}
+	put(t, target.Path, "legacy settings\n")
+	marker := filepath.Join(filepath.Dir(target.Path), ".harness-claude-owner")
+	owner := hashBytes([]byte(c.repo+"\n"+c.state+"\n"+c.archive)) + "\n"
+	put(t, marker, owner)
+	must(t, writeNativeApprovals(c, []nativeApproval{
+		{Name: "claude", Kind: target.Kind, Path: target.Path, Settings: nativeScope(target.Settings, false)},
+	}))
+	plans, err := planNativeSettings(c, nil)
+	must(t, err)
+	must(t, applyNativeSettings(c, plans))
+	result := plans[0].result
+	if result.Result != "APPLIED" {
+		t.Fatalf("migration result = %s", result.Result)
+	}
+	previous, err := os.ReadFile(result.Backup)
+	must(t, err)
+	legacy, err := os.ReadFile(marker)
+	must(t, err)
+	if string(previous) != "legacy settings\n" || string(legacy) != owner {
+		t.Fatal("restoring the settings backup would leave incompatible legacy ownership")
+	}
+}
+
+func TestSetupCanReplaceOutdatedLegacyClaudeScope(t *testing.T) {
+	c := fixtureConfig(t)
+	target := nativeFixtureTarget(t, temp(t), "settings.json")
+	target.LegacyApproval = func([]byte, string) (string, error) { return "", nil }
+	c.native = map[string]NativeAdapter{"claude": nativeFixtureAdapter{"claude", []NativeTarget{target}}}
+	old, err := json.Marshal(map[string]string{"profile": filepath.Dir(target.Path)})
+	must(t, err)
+	put(t, filepath.Join(c.state, "claude-settings.json"), string(old))
+	if _, err = planNativeSettings(c, nil); err == nil {
+		t.Fatal("legacy approval authorized a new managed key")
+	}
+	current, err := describeNativeSetup(c, "")
+	must(t, err)
+	if len(current.targets) != 1 || current.targets[0].CurrentSettings {
+		t.Fatalf("setup reported a stale legacy scope as current: %#v", current.targets)
+	}
+	choice := SetupNativeChoice{Name: "claude", Kind: target.Kind, Scope: "settings", Enable: true}
+	rows, err := nextNativeApprovals(c, SetupRequest{Native: []SetupNativeChoice{choice}}, current)
+	must(t, err)
+	must(t, writeNativeApprovals(c, rows))
+	if _, err = planNativeSettings(c, nil); err != nil {
+		t.Fatalf("reapproved Claude scope remains blocked: %v", err)
 	}
 }

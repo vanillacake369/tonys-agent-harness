@@ -208,11 +208,12 @@ func (plan *providerPlan) check(c config, target providerTarget, ids []string, o
 	}
 	row := checkProvider(c, target, ids, opts.nodes)
 	row.Approved = approved
-	if approved && row.Result != "READY" {
-		return errors.New(row.diagnostic())
-	}
-	if opts.preview {
+	blocked := approved && row.Result != "READY"
+	if opts.preview || blocked {
 		plan.checks = append(plan.checks, row)
+	}
+	if blocked {
+		return errors.New(row.diagnostic())
 	}
 	if approved {
 		plan.targets = append(plan.targets, target)

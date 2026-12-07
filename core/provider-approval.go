@@ -21,6 +21,8 @@ type SetupNativeTarget struct {
 	mcpContent       string
 	CurrentSettings  bool
 	CurrentMCP       bool
+	RetiredSettings  bool
+	RetiredMCP       bool
 }
 
 type SetupNativeChoice struct {
@@ -87,24 +89,21 @@ func legacyNativeApprovals(c config, bindings []nativeBinding) ([]nativeApproval
 		if err = validateNativePath(c, path); err != nil {
 			return nil, err
 		}
-		if !legacyClaudeScope(b.Settings) {
-			return nil, errors.New("legacy Claude approval predates a managed key; run harness setup")
-		}
 		return []nativeApproval{{Name: b.name, Kind: b.Kind, Path: path, Legacy: old.Legacy,
-			Settings: nativeScope(b.Settings, false)}}, nil
+			Settings: legacyClaudeScope(b.Settings)}}, nil
 	}
 	return nil, nil
 }
 
-func legacyClaudeScope(settings map[string]json.RawMessage) bool {
+func legacyClaudeScope(settings map[string]json.RawMessage) string {
 	previous := []string{"editorMode", "spinnerTipsEnabled", "statusLine.command", "statusLine.type",
 		"vimInsertModeRemaps.jj"}
 	for _, key := range nativeSettingKeys(settings) {
 		if !slices.Contains(previous, key) {
-			return false
+			return hashBytes([]byte(strings.Join(previous, "\n")))
 		}
 	}
-	return true
+	return nativeScope(settings, false)
 }
 
 func findNativeApproval(rows []nativeApproval, b nativeBinding) nativeApproval {
@@ -147,6 +146,8 @@ func describeNativeSetup(c config, project string) (setupNativeState, error) {
 			settingsContent: nativeScope(b.Settings, true), mcpContent: nativeScope(b.MCP, true),
 			CurrentSettings: row.Path == path && row.Settings == nativeScope(b.Settings, false) && row.Settings != "",
 			CurrentMCP:      row.Path == path && row.MCP == nativeScope(b.MCP, true) && row.MCP != "",
+			RetiredSettings: row.Settings != "" && len(b.Settings) == 0,
+			RetiredMCP:      row.MCP != "" && len(b.MCP) == 0,
 		})
 	}
 	return state, nil

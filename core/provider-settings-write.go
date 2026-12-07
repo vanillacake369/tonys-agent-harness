@@ -15,23 +15,25 @@ import (
 const maxNativeFile = 4 << 20
 
 type nativePlan struct {
-	binding       nativeBinding
-	approval      nativeApproval
-	approvals     []nativeApproval
-	result        providerSettingsResult
-	desired       map[string]json.RawMessage
-	directory     os.FileInfo
-	before, after []byte
-	owner         nativeOwnership
-	ownerRaw      []byte
+	binding        nativeBinding
+	approval       nativeApproval
+	approvals      []nativeApproval
+	result         providerSettingsResult
+	desired        map[string]json.RawMessage
+	directory      os.FileInfo
+	before, after  []byte
+	owner          nativeOwnership
+	ownerRaw       []byte
+	legacyOwnerRaw []byte
 }
 
 func nativePaths(path string, legacy bool) (root, marker, lock string) {
 	root, file := filepath.Dir(path), filepath.Base(path)
+	marker = filepath.Join(root, ".harness-"+file+".owner")
 	if legacy {
-		return root, filepath.Join(root, ".harness-claude-owner"), filepath.Join(root, ".harness-settings.lock")
+		return root, marker, filepath.Join(root, ".harness-settings.lock")
 	}
-	return root, filepath.Join(root, ".harness-"+file+".owner"), filepath.Join(root, ".harness-"+file+".lock")
+	return root, marker, filepath.Join(root, ".harness-"+file+".lock")
 }
 
 func nativeDirectory(path string) (os.FileInfo, error) {
@@ -120,6 +122,9 @@ func (p nativePlan) readAndMerge(c config, b nativeBinding, desired map[string]j
 	if err != nil {
 		return p, err
 	}
+	if p.directory == nil && b.File == ".mcp.json" {
+		return p, errors.New("Claude project directory no longer exists. Review the approval with harness setup")
+	}
 	if err = checkNativeLock(lock); err != nil {
 		return p, err
 	}
@@ -128,9 +133,17 @@ func (p nativePlan) readAndMerge(c config, b nativeBinding, desired map[string]j
 		return p, err
 	}
 	identity := hashBytes([]byte(c.repo + "\n" + c.state + "\n" + c.archive))
-	p.owner, p.ownerRaw, err = readNativeOwnership(marker, identity, p.before, b.LegacyApproval != nil)
+	p.owner, p.ownerRaw, err = readNativeOwnership(marker, identity, p.before)
 	if err != nil {
 		return p, err
+	}
+	if b.LegacyApproval != nil {
+		if err = p.readLegacyClaudeOwner(root); err != nil {
+			return p, err
+		}
+	}
+	if p.owner.pendingUncertain(p.before) {
+		return p, errors.New("provider settings changed after an interrupted apply; ownership could not be verified")
 	}
 	input := p.mergeInput()
 	p.after, p.result.Keys, err = b.Merge(input, desired)
@@ -138,27 +151,19 @@ func (p nativePlan) readAndMerge(c config, b nativeBinding, desired map[string]j
 		return p, err
 	}
 	p.result.Result = "UP_TO_DATE"
-	if len(p.result.Keys) == 0 {
-		return p, p.checkOwnershipRecovery(root)
+	if len(p.result.Keys) != 0 {
+		if len(p.after) > maxNativeFile {
+			return p, errors.New("provider settings candidate is too large")
+		}
+		if _, _, err = p.pendingOwnership(); err != nil {
+			return p, err
+		}
+		p.result.Result = "PLANNED"
 	}
-	if len(p.after) > maxNativeFile {
-		return p, errors.New("provider settings candidate is too large")
+	if p.result.Result == "PLANNED" || p.owner.pendingApplied(p.before) {
+		return p, nativeWritable(root)
 	}
-	if _, _, err = p.pendingOwnership(); err != nil {
-		return p, err
-	}
-	p.result.Result = "PLANNED"
-	return p, nativeWritable(root)
-}
-
-func (p nativePlan) checkOwnershipRecovery(root string) error {
-	if p.owner.pendingUncertain(p.before) {
-		return errors.New("provider settings were edited after an interrupted apply; ownership could not be verified")
-	}
-	if p.owner.pendingApplied(p.before) {
-		return nativeWritable(root)
-	}
-	return nil
+	return p, nil
 }
 
 func sameNativeDirectory(root string, expected os.FileInfo) bool {
@@ -182,8 +187,10 @@ func (p *nativePlan) apply(c config) (resultErr error) {
 	if _, err := nativeDirectory(root); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return err
+	if p.directory == nil {
+		if err := os.MkdirAll(root, 0700); err != nil {
+			return err
+		}
 	}
 	directory, err := nativeDirectory(root)
 	if err != nil {
@@ -257,6 +264,11 @@ func (p nativePlan) verify(c config, directory os.FileInfo, marker string, expec
 	}
 	if err := sameNativeOwnership(marker, p.ownerRaw); err != nil {
 		return err
+	}
+	if p.binding.LegacyApproval != nil {
+		if err := sameNativeOwnership(filepath.Join(root, legacyClaudeOwnerFile), p.legacyOwnerRaw); err != nil {
+			return err
+		}
 	}
 	current, err := readNativeFile(p.approval.Path)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"path/filepath"
 )
 
 type nativeManagedScope struct {
@@ -24,13 +25,12 @@ type nativeOwnership struct {
 	Pending *nativePendingScope `json:"pending,omitempty"`
 }
 
-func readNativeOwnership(marker, expected string, before []byte, legacy bool) (nativeOwnership, []byte, error) {
+const legacyClaudeOwnerFile = ".harness-claude-owner"
+
+func readNativeOwnership(marker, expected string, before []byte) (nativeOwnership, []byte, error) {
 	raw, err := readNativeFile(marker)
 	if err != nil || raw == nil {
 		return nativeOwnership{Owner: expected}, raw, err
-	}
-	if string(raw) == expected+"\n" {
-		return nativeOwnership{Owner: expected, nativeManagedScope: nativeManagedScope{Settings: legacy}}, raw, nil
 	}
 	var owner nativeOwnership
 	if json.Unmarshal(raw, &owner) != nil || owner.Owner != expected {
@@ -40,6 +40,25 @@ func readNativeOwnership(marker, expected string, before []byte, legacy bool) (n
 		owner.nativeManagedScope = owner.Pending.nativeManagedScope
 	}
 	return owner, raw, nil
+}
+
+/*
+이전 릴리스가 읽는 소유권 마커는 그대로 둔다. 새 상태가 없다면
+같은 Harness가 관리하던 프로필을 전환할 근거로만 사용한다.
+*/
+func (p *nativePlan) readLegacyClaudeOwner(root string) error {
+	legacy, err := readNativeFile(filepath.Join(root, legacyClaudeOwnerFile))
+	if err != nil || legacy == nil {
+		return err
+	}
+	if string(legacy) != p.owner.Owner+"\n" {
+		return errors.New("Claude profile is managed by another Harness state")
+	}
+	p.legacyOwnerRaw = legacy
+	if p.ownerRaw == nil {
+		p.owner.Settings = true
+	}
+	return nil
 }
 
 func (o nativeOwnership) pendingApplied(before []byte) bool {

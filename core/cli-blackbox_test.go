@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -291,6 +292,22 @@ func TestApplyProviderDiagnosticsAndSkip(t *testing.T) {
 		t.Fatalf("preview omitted unapproved provider conflict: %s", output)
 	}
 	put(t, providerMarker(c, "kiro"), "approved\n")
+	for _, flags := range [][]string{nil, {"--dry-run"}} {
+		args := append([]string{"apply", "--format", "json"}, flags...)
+		out, err := exec.Command(binary, args...).Output()
+		if failure, ok := err.(*exec.ExitError); !ok || failure.ExitCode() != 1 {
+			t.Fatalf("expected blocked apply, got %v", err)
+		}
+		var report struct {
+			Checks []providerCheck `json:"provider_checks"`
+		}
+		must(t, json.Unmarshal(out, &report))
+		if !slices.ContainsFunc(report.Checks, func(row providerCheck) bool {
+			return row.Name == "kiro" && row.Result == "CONFLICT" && row.Approved
+		}) {
+			t.Fatalf("blocked JSON omitted the approved provider conflict: %s", out)
+		}
+	}
 	output = run(1, "apply")
 	for _, want := range []string{".kiro/skills/alpha", ".kiro/skills/beta", "dangling", "vault"} {
 		if !strings.Contains(output, want) {

@@ -389,7 +389,7 @@ func providerApply(c config, link string, ids []string) (changed bool, resultErr
 		return changed, err
 	}
 	for _, id := range ids {
-		added, err := providerAddObserved(c, link, id)
+		added, err := providerAdd(c, link, id)
 		if err != nil {
 			return changed, err
 		}
@@ -414,12 +414,7 @@ func providerApply(c config, link string, ids []string) (changed bool, resultErr
 	}
 	return changed, nil
 }
-func providerAdd(c config, link, id string) error {
-	_, err := providerAddObserved(c, link, id)
-	return err
-}
-
-func providerAddObserved(c config, link, id string) (bool, error) {
+func providerAdd(c config, link, id string) (bool, error) {
 	path := filepath.Join(link, id)
 	if providerOwned(c, path) {
 		return false, nil

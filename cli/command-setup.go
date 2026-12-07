@@ -105,12 +105,12 @@ func promptNativeApprovals(input *bufio.Reader, output io.Writer, req *core.Setu
 
 func promptNativeTarget(input *bufio.Reader, output io.Writer, req *core.SetupRequest,
 	target core.SetupNativeTarget) (bool, error) {
-	if len(target.SettingsKeys) != 0 {
+	if len(target.SettingsKeys) != 0 || target.RetiredSettings {
 		if ok, err := promptNativeScope(input, output, req, target, "settings"); err != nil || !ok {
 			return ok, err
 		}
 	}
-	if len(target.MCPKeys) != 0 {
+	if len(target.MCPKeys) != 0 || target.RetiredMCP {
 		return promptNativeScope(input, output, req, target, "mcp")
 	}
 	return true, nil
@@ -142,7 +142,11 @@ func promptNativeScope(input *bufio.Reader, output io.Writer, req *core.SetupReq
 			fmt.Fprintln(output, "Public MCP:", endpoint)
 		}
 	}
-	answer, err := setupInput(input, output, "Manage these keys? [y/disable/Enter to keep current]: ")
+	prompt := "Manage these keys? [y/disable/Enter to keep current]: "
+	if len(keys) == 0 {
+		prompt = "Revoke the previous approval? [disable/Enter to keep current]: "
+	}
+	answer, err := setupInput(input, output, prompt)
 	if err != nil {
 		return setupInputResult(err)
 	}
@@ -150,8 +154,12 @@ func promptNativeScope(input *bufio.Reader, output io.Writer, req *core.SetupReq
 	case "", "n", "no":
 		return true, nil
 	case "y", "yes", "disable":
+		enable := !strings.EqualFold(answer, "disable")
+		if enable && len(keys) == 0 {
+			return false, errors.New("enter disable or press Enter when there are no declared keys")
+		}
 		req.Native = append(req.Native, core.SetupNativeChoice{
-			Name: target.Name, Kind: target.Kind, Scope: scope, Enable: !strings.EqualFold(answer, "disable"),
+			Name: target.Name, Kind: target.Kind, Scope: scope, Enable: enable,
 		})
 		return true, nil
 	default:

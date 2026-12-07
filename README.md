@@ -18,7 +18,8 @@ harness --version
 ```
 
 `just install`은 설치 디렉터리의 `.harness-package`에 Nix 패키지를 연결합니다.
-체크아웃을 이동하거나 지워도 설치된 명령을 계속 사용할 수 있습니다.
+체크아웃을 이동해도 `harness --version`으로 설치를 확인할 수 있습니다.
+`status`와 `apply`에는 유효한 Harness 체크아웃이 필요합니다.
 
 macOS와 Linux의 amd64·arm64용 패키지는 [GitHub Releases](https://github.com/vanillacake369/tonys-agent-harness/releases)에서도
 받을 수 있습니다. 릴리스의 `install.sh`를 실행하려면 `gh`가 필요합니다.
@@ -71,8 +72,11 @@ harness apply
 | Kiro | `~/.kiro/settings/cli.json` 또는 `KIRO_HOME` 프로필의 `settings/cli.json` | 같은 설정 디렉터리의 `mcp.json` |
 
 각 클라이언트가 지원하는 상태줄 옵션을 해당 파일에 기록합니다. Claude Code는 `jq`로 한 줄을
-표시합니다. 이전 실행 파일을 호출하는 상태줄을 전환하려면 이전 설치를 유지하고
-`harness setup --claude-legacy-harness /absolute/path/to/harness`에서 설정을 승인합니다.
+표시합니다. 기존 Claude 설정이 `harness provider claude-statusline`을 호출한다면 새 버전에서
+`harness setup --claude-legacy-harness /absolute/path/to/harness`를 실행해 Claude 설정 관리를 승인한 뒤
+`harness apply --dry-run`과 `harness apply`를 실행합니다. 경로는 기존 `statusLine.command`에 기록된
+실행 파일과 같아야 합니다. 이전 버전이 복사한 해시 경로를 사용하는 경우에는 해당 실행 파일을
+보존한 상태에서 미리보기와 적용을 실행합니다.
 
 설정 적용 중 기존 파일은 백업합니다. 사용자가 관리하는 상태줄 명령, 같은 이름의 별도 MCP
 설정, Home Manager가 연결한 설정 파일과 충돌하면 적용을 멈추고 대상 경로를 보고합니다.

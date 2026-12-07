@@ -44,13 +44,12 @@ func TestClaudeMigratesOnlyExactApprovedLegacyCommand(t *testing.T) {
 	}
 	after, keys, err := mergeClaudeSettings(core.NativeMerge{Before: before, Legacy: approval}, desired)
 	if err != nil || !slices.Equal(keys, []string{"statusLine"}) ||
-		!json.Valid(after) || bytes.Contains(after, []byte("hideVimModeIndicator")) ||
+		!json.Valid(after) || !bytes.Contains(after, []byte(`"hideVimModeIndicator":true`)) ||
 		!bytes.Contains(after, []byte(`"padding": 5`)) ||
 		!bytes.Contains(after, []byte(`"subagentStatusLine":{"command":"user-command"}`)) {
 		t.Fatalf("migration = %s, %v, %v", after, keys, err)
 	}
 
-	after = bytes.Replace(after, []byte(`"padding": 5`), []byte(`"padding": 5, "hideVimModeIndicator":true`), 1)
 	again, keys, err := mergeClaudeSettings(core.NativeMerge{Before: after, Legacy: approval}, desired)
 	if err != nil || len(keys) != 0 || !bytes.Equal(again, after) {
 		t.Fatalf("canonical statusLine merge = %v, %v", keys, err)
@@ -58,8 +57,8 @@ func TestClaudeMigratesOnlyExactApprovedLegacyCommand(t *testing.T) {
 }
 
 func TestClaudeMigratesOwnedIntactHashedRenderer(t *testing.T) {
-	for _, label := range []string{"intact", "unowned", "missing", "wrong hash", "mode", "shared directory",
-		"symlink", "hard link", "lookalike command"} {
+	for _, label := range []string{"intact", "intact legacy flag", "unowned", "missing", "wrong hash", "mode",
+		"shared directory", "symlink", "hard link", "lookalike command"} {
 		t.Run(label, func(t *testing.T) {
 			root := claudeProfileFixture(t)
 			payload := []byte("synthetic renderer")
@@ -102,13 +101,16 @@ func TestClaudeMigratesOwnedIntactHashedRenderer(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			legacyFlag := label == "intact legacy flag"
 			before := []byte(fmt.Sprintf(`{"statusLine":{"type":"command","command":%q,
-			"hideVimModeIndicator":false,"padding":1}}`, command))
+			"hideVimModeIndicator":%t,"padding":1}}`, command, legacyFlag))
 			after, keys, err := mergeClaudeSettings(core.NativeMerge{
 				Before: before, Path: filepath.Join(root, "settings.json"), Owned: label != "unowned",
 			}, claudeDefaultSettings())
-			if label == "intact" {
-				if err != nil || len(keys) != 1 || !bytes.Contains(after, []byte(`"hideVimModeIndicator":false`)) {
+			if label == "intact" || legacyFlag {
+				hasVimFlag := bytes.Contains(after, []byte(`"hideVimModeIndicator":false`))
+				if err != nil || len(keys) != 1 || hasVimFlag == legacyFlag ||
+					bytes.Contains(after, []byte(`"hideVimModeIndicator":true`)) {
 					t.Fatalf("verified hashed callback merge = %v, %v", keys, err)
 				}
 				got, readErr := os.ReadFile(path)
