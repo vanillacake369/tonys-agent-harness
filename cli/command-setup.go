@@ -19,10 +19,7 @@ func commandSetup(application core.Application) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			source := argFirst(args)
 			interactive := core.SetupTerminal()
-			if !interactive && (previousHarness != "" || claudeProject != "") {
-				return errors.New("Claude migration and project flags require interactive settings approval")
-			}
-			if !interactive && source == "" {
+			if !interactive && source == "" && previousHarness == "" && claudeProject == "" {
 				if err := application.SetupRepository(); err != nil {
 					return err
 				}
@@ -34,6 +31,16 @@ func commandSetup(application core.Application) *cobra.Command {
 			}
 			req := core.SetupRequest{
 				Details: details, Source: source, ClaudeLegacy: previousHarness, ClaudeProject: claudeProject,
+			}
+			if claudeProject != "" {
+				req.Native = append(req.Native, core.SetupNativeChoice{
+					Name: "claude", Kind: "mcp", Scope: "mcp", Enable: true,
+				})
+			}
+			if previousHarness != "" {
+				req.Native = append(req.Native, core.SetupNativeChoice{
+					Name: "claude", Kind: "settings", Scope: "settings", Enable: true,
+				})
 			}
 			if interactive {
 				ok, err := promptSetup(cmd, &req)
@@ -51,7 +58,7 @@ func commandSetup(application core.Application) *cobra.Command {
 		},
 	}
 	setup.Flags().StringVar(&previousHarness, "claude-legacy-harness", "", "Previous absolute Harness callback path")
-	setup.Flags().StringVar(&claudeProject, "claude-project", "", "Absolute Claude project path for MCP approval")
+	setup.Flags().StringVar(&claudeProject, "claude-project", "", "Remember an absolute Claude MCP project path")
 	return setup
 }
 
@@ -68,11 +75,7 @@ func promptSetup(cmd *cobra.Command, req *core.SetupRequest) (bool, error) {
 	if req.Details.NeedsSource && req.Source == "" {
 		return true, nil
 	}
-	ok, err := promptSkillApproval(input, output, req)
-	if err != nil || !ok {
-		return ok, err
-	}
-	return promptNativeApprovals(input, output, req)
+	return promptSkillApproval(input, output, req)
 }
 
 func promptSkillApproval(input *bufio.Reader, output io.Writer, req *core.SetupRequest) (bool, error) {
@@ -92,79 +95,6 @@ func promptSkillApproval(input *bufio.Reader, output io.Writer, req *core.SetupR
 	}
 	req.Approve = names
 	return true, nil
-}
-
-func promptNativeApprovals(input *bufio.Reader, output io.Writer, req *core.SetupRequest) (bool, error) {
-	for _, target := range req.Details.Native {
-		if ok, err := promptNativeTarget(input, output, req, target); err != nil || !ok {
-			return ok, err
-		}
-	}
-	return true, nil
-}
-
-func promptNativeTarget(input *bufio.Reader, output io.Writer, req *core.SetupRequest,
-	target core.SetupNativeTarget) (bool, error) {
-	if len(target.SettingsKeys) != 0 || target.RetiredSettings {
-		if ok, err := promptNativeScope(input, output, req, target, "settings"); err != nil || !ok {
-			return ok, err
-		}
-	}
-	if len(target.MCPKeys) != 0 || target.RetiredMCP {
-		return promptNativeScope(input, output, req, target, "mcp")
-	}
-	return true, nil
-}
-
-func promptNativeScope(input *bufio.Reader, output io.Writer, req *core.SetupRequest,
-	target core.SetupNativeTarget, scope string) (bool, error) {
-	names := map[string]string{"claude": "Claude", "codex": "Codex", "kiro": "Kiro"}
-	name := names[target.Name]
-	if name == "" {
-		name = target.Name
-	}
-	keys, approved, label := target.SettingsKeys, target.CurrentSettings, "settings"
-	switch scope {
-	case "mcp":
-		keys, approved, label = target.MCPKeys, target.CurrentMCP, "MCP"
-	case "settings":
-		if target.Name == "claude" && req.ClaudeLegacy != "" {
-			fmt.Fprintln(output, "Previous Harness executable:", req.ClaudeLegacy)
-		}
-	}
-	fmt.Fprintf(output, "%s %s target: %s (approved=%t)\n", name, label, target.Path, approved)
-	if target.CurrentPath != "" && target.CurrentPath != target.Path {
-		fmt.Fprintln(output, "Currently managed file:", target.CurrentPath)
-	}
-	fmt.Fprintln(output, "Managed keys:", strings.Join(keys, ", "))
-	if scope == "mcp" {
-		for _, endpoint := range target.PublicEndpoints {
-			fmt.Fprintln(output, "Public MCP:", endpoint)
-		}
-	}
-	prompt := "Manage these keys? [y/disable/Enter to keep current]: "
-	if len(keys) == 0 {
-		prompt = "Revoke the previous approval? [disable/Enter to keep current]: "
-	}
-	answer, err := setupInput(input, output, prompt)
-	if err != nil {
-		return setupInputResult(err)
-	}
-	switch strings.ToLower(answer) {
-	case "", "n", "no":
-		return true, nil
-	case "y", "yes", "disable":
-		enable := !strings.EqualFold(answer, "disable")
-		if enable && len(keys) == 0 {
-			return false, errors.New("enter disable or press Enter when there are no declared keys")
-		}
-		req.Native = append(req.Native, core.SetupNativeChoice{
-			Name: target.Name, Kind: target.Kind, Scope: scope, Enable: enable,
-		})
-		return true, nil
-	default:
-		return false, errors.New("enter y, disable, or press Enter to keep the current settings choice")
-	}
 }
 
 func promptProviderNames(in *bufio.Reader, out io.Writer, providers []core.SetupProvider) ([]string, error) {

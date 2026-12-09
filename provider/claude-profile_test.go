@@ -38,8 +38,8 @@ func TestClaudeMigratesOnlyExactApprovedLegacyCommand(t *testing.T) {
 	desired := claudeDefaultSettings()
 	for _, wrong := range []string{"", approval + " extra"} {
 		after, keys, err := mergeClaudeSettings(core.NativeMerge{Before: before, Legacy: wrong}, desired)
-		if err == nil || after != nil || len(keys) != 0 || strings.Contains(err.Error(), command) {
-			t.Fatalf("unapproved callback merge = %v, %v", keys, err)
+		if err != nil || !bytes.Equal(after, before) || len(keys) != 0 {
+			t.Fatalf("unselected callback changed = %v, %v", keys, err)
 		}
 	}
 	after, keys, err := mergeClaudeSettings(core.NativeMerge{Before: before, Legacy: approval}, desired)
@@ -119,8 +119,8 @@ func TestClaudeMigratesOwnedIntactHashedRenderer(t *testing.T) {
 				}
 				return
 			}
-			if err == nil || after != nil || len(keys) != 0 || strings.Contains(err.Error(), command) {
-				t.Fatalf("unsafe hashed callback merge = %v, %v", keys, err)
+			if err != nil || !bytes.Equal(after, before) || len(keys) != 0 {
+				t.Fatalf("unverified hashed callback changed = %v, %v", keys, err)
 			}
 		})
 	}

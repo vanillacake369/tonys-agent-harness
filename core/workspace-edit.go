@@ -119,7 +119,7 @@ func editorExecutable() (string, error) {
 }
 
 func unlockWorkspace(c config, mode, editor string) error {
-	if err := reconcileWithOptions(c, "unlock", mode != "", ReconcileRequest{}); err != nil {
+	if err := reconcileWithOptions(c, "unlock", mode != "", ReconcileRequest{}, false); err != nil {
 		return err
 	}
 	if mode == "--path" {

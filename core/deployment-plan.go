@@ -8,6 +8,8 @@ type deployment struct {
 	plain, before                               []byte
 	changed, plan, editing, jsonOutput, verbose bool
 	providersChanged, settingsBlocked           bool
+	deferMCPConflicts                           bool
+	claudeProject                               string
 	phases                                      *deploymentProgress
 	skipProviders                               []string
 	providerChecks                              []providerCheck

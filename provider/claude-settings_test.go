@@ -46,6 +46,7 @@ func TestClaudeSettingsRejectsAmbiguousOrInvalidJSON(t *testing.T) {
 		`{"editorMode":"vim","editorMode":"normal"}`,
 		`{"vimInsertModeRemaps":{"jj":"old","j\u006a":"<Esc>"}}`,
 		`{"statusLine":{"type":"command","command":"keep-me","command":"other"}}`,
+		`{"statusLine":{"type":"command","command":" "}}`,
 	} {
 		t.Run(before, func(t *testing.T) {
 			desired := claudeDefaultSettings()

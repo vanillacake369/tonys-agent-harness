@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -32,6 +33,15 @@ type NativeMerge struct {
 	Path, Legacy string
 	Owned        bool
 	PreviousMCP  map[string]json.RawMessage
+	PreserveKey  func(string)
+}
+
+type NativeMCPConflict struct {
+	Keys []string
+}
+
+func (e *NativeMCPConflict) Error() string {
+	return "conflicting existing MCP server keys: " + strings.Join(e.Keys, ", ")
 }
 
 type nativeApproval struct {
@@ -49,16 +59,21 @@ type nativeBinding struct {
 }
 
 type providerSettingsResult struct {
-	Name    string   `json:"name"`
-	Kind    string   `json:"kind"`
-	Path    string   `json:"path,omitempty"`
-	Profile string   `json:"profile,omitempty"`
-	Result  string   `json:"result"`
-	Keys    []string `json:"keys,omitempty"`
-	Backup  string   `json:"backup,omitempty"`
-	Written bool     `json:"written,omitempty"`
-	Reason  string   `json:"reason,omitempty"`
+	Name          string   `json:"name"`
+	Kind          string   `json:"kind"`
+	Path          string   `json:"path,omitempty"`
+	Profile       string   `json:"profile,omitempty"`
+	Result        string   `json:"result"`
+	Keys          []string `json:"keys,omitempty"`
+	Backup        string   `json:"backup,omitempty"`
+	Written       bool     `json:"written,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+	ConflictCode  string   `json:"conflict_code,omitempty"`
+	ConflictKeys  []string `json:"conflict_keys,omitempty"`
+	PreservedKeys []string `json:"preserved_keys,omitempty"`
 }
+
+const nativeSkippedConflict = "SKIPPED_CONFLICT"
 
 func nativeBindings(c config, project string) ([]nativeBinding, error) {
 	if len(c.native) == 0 {
@@ -141,31 +156,13 @@ func nativeResult(binding nativeBinding, approval nativeApproval) providerSettin
 	return row
 }
 
-func (b nativeBinding) desired(a nativeApproval) (map[string]json.RawMessage, error) {
-	data := make(map[string]json.RawMessage)
-	if a.Settings != "" && a.Settings != nativeScope(b.Settings, false) ||
-		a.MCP != "" && a.MCP != nativeScope(b.MCP, true) {
-		return nil, errors.New("approved settings scope changed; run harness setup")
-	}
-	if a.Settings != "" {
-		for key, value := range b.Settings {
-			data[key] = value
-		}
-	}
-	if a.MCP != "" {
-		for key, value := range b.MCP {
-			data[key] = value
-		}
-	}
-	return data, nil
-}
-
 /*
-모든 승인 대상을 Vault 쓰기 전에 계산한다.
+현재 선언과 대상 파일을 Vault 쓰기 전에 비교한다.
+같은 파일을 둘 이상의 어댑터가 쓰려는 계획은 적용 전에 거절한다.
 차단된 대상이 하나라도 있으면 나머지 후보를 보존하고 실제 파일에는 쓰지 않는다.
 */
-func planNativeSettings(c config, skip []string) ([]nativePlan, error) {
-	bindings, err := nativeBindings(c, "")
+func planNativeSettings(c config, skip []string, deferMCPConflicts bool, claudeProject string) ([]nativePlan, error) {
+	bindings, err := nativeBindings(c, claudeProject)
 	if err != nil {
 		return nil, err
 	}
@@ -175,8 +172,16 @@ func planNativeSettings(c config, skip []string) ([]nativePlan, error) {
 	}
 	var plans []nativePlan
 	var failures []error
+	paths := make(map[string]bool)
 	for _, binding := range bindings {
-		plan, err := planNativeTarget(c, binding, approvals, skip)
+		plan, err := planNativeTarget(c, binding, approvals, skip, deferMCPConflicts)
+		path := plan.approval.Path
+		if path != "" && paths[path] {
+			err = errors.Join(err, errors.New("overlapping provider settings targets"))
+		}
+		if path != "" {
+			paths[path] = true
+		}
 		if err != nil {
 			plan.result.Result, plan.result.Reason = "BLOCKED", PublicError(err)
 			failures = append(failures, fmt.Errorf("%s %s: %w", binding.name, binding.Kind, err))
@@ -186,26 +191,53 @@ func planNativeSettings(c config, skip []string) ([]nativePlan, error) {
 	return plans, errors.Join(failures...)
 }
 
-func planNativeTarget(c config, b nativeBinding, approvals []nativeApproval, skip []string) (nativePlan, error) {
+func planNativeTarget(
+	c config, b nativeBinding, approvals []nativeApproval, skip []string, deferMCPConflicts bool,
+) (nativePlan, error) {
 	approval := findNativeApproval(approvals, b)
+	if b.Path != "" && approval.Path != b.Path {
+		approval = nativeApproval{Name: b.name, Kind: b.Kind, Path: b.Path}
+	}
 	result := nativeResult(b, approval)
 	if slices.Contains(skip, b.name) {
 		result.Result, result.Reason = "SKIPPED", "explicitly skipped"
 		return nativePlan{result: result}, nil
 	}
 	if approval.Path == "" {
-		result.Result, result.Reason = "SKIPPED", "settings not approved"
+		result.Result, result.Reason = "SKIPPED", "no target path selected"
+		return nativePlan{result: result}, nil
+	}
+	if len(b.Settings)+len(b.MCP) == 0 {
+		result.Result, result.Reason = "SKIPPED", "no declared settings"
 		return nativePlan{result: result}, nil
 	}
 	plan := nativePlan{result: result, approval: approval, approvals: approvals}
 	if err := validateNativePath(c, approval.Path); err != nil {
 		return plan, err
 	}
-	desired, err := b.desired(approval)
-	if err != nil {
+	desired := make(map[string]json.RawMessage, len(b.Settings)+len(b.MCP))
+	maps.Copy(desired, b.Settings)
+	maps.Copy(desired, b.MCP)
+	plan, err := plan.readAndMerge(c, b, desired)
+	conflict, isMCPConflict := err.(*NativeMCPConflict)
+	if !isMCPConflict {
 		return plan, err
 	}
-	return plan.readAndMerge(c, b, desired)
+	if !deferMCPConflicts {
+		return plan, fmt.Errorf("%w. Run harness apply to preserve the MCP file and apply other targets", err)
+	}
+	if err := nativeWritable(filepath.Dir(approval.Path)); err != nil {
+		return plan, err
+	}
+	/*
+		정상 엔트리 충돌에서는 파일 전체를 보존한다.
+		결과만 남겨 후보 파일이나 복구용 소유권 기록이 적용 단계에 전달되지 않게 한다.
+	*/
+	result.Result = nativeSkippedConflict
+	result.Reason = "The existing MCP file was preserved in full"
+	result.ConflictCode = "MCP_ENTRY_CONFLICT"
+	result.ConflictKeys = conflict.Keys
+	return nativePlan{result: result, approval: approval}, nil
 }
 
 func nativeResults(plans []nativePlan) []providerSettingsResult {

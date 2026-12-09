@@ -3,6 +3,9 @@ package provider
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,8 +22,12 @@ func targetMCP(file, path string, servers map[string]string, claude bool) core.N
 		}
 		desired["mcpServers."+name], _ = json.Marshal(entry)
 	}
-	return core.NativeTarget{Kind: "mcp", Path: path, File: file, MCP: desired, PublicEndpoints: mcpEndpoints(servers),
-		Merge: mergeJSONMCP}
+	return core.NativeTarget{
+		Kind: "mcp", Path: path, File: file, MCP: desired, PublicEndpoints: mcpEndpoints(servers),
+		Merge: func(change core.NativeMerge, desired map[string]json.RawMessage) ([]byte, []string, error) {
+			return mergeJSONMCP(change, desired, !claude)
+		},
+	}
 }
 
 func mcpEndpoints(servers map[string]string) []string {
@@ -36,7 +43,7 @@ func mcpEndpoints(servers map[string]string) []string {
 검토된 HTTP 서버만 추가한다. 기존 동일 서버의 권한 설정은 그대로 두고
 다른 전송 방식이나 주소를 가진 같은 이름은 충돌로 처리한다.
 */
-func mergeJSONMCP(change core.NativeMerge, desired map[string]json.RawMessage) ([]byte, []string, error) {
+func mergeJSONMCP(change core.NativeMerge, desired map[string]json.RawMessage, kiro bool) ([]byte, []string, error) {
 	doc, err := parseSettingsObject(change.Before)
 	if err != nil {
 		return nil, nil, err
@@ -46,10 +53,14 @@ func mergeJSONMCP(change core.NativeMerge, desired map[string]json.RawMessage) (
 		return nil, nil, err
 	}
 	updates := make(map[string]json.RawMessage)
-	var changed []string
-	for key, raw := range desired {
+	var changed, conflicts []string
+	for _, key := range slices.Sorted(maps.Keys(desired)) {
+		raw := desired[key]
 		name := strings.TrimPrefix(key, "mcpServers.")
 		current := servers.get(name)
+		if kiro && current != nil && !validKiroMCPServer(current) {
+			return nil, nil, fmt.Errorf("invalid existing Kiro MCP server: %s", key)
+		}
 		switch {
 		case current == nil:
 			updates[name], changed = raw, append(changed, key)
@@ -57,14 +68,57 @@ func mergeJSONMCP(change core.NativeMerge, desired map[string]json.RawMessage) (
 		case exactMCPServer(current, change.PreviousMCP[key]):
 			updates[name], changed = raw, append(changed, key)
 		default:
-			return nil, nil, errors.New("conflicting existing MCP server: " + key)
+			conflicts = append(conflicts, key)
 		}
+	}
+	if len(conflicts) > 0 {
+		if kiro {
+			return nil, nil, &core.NativeMCPConflict{Keys: conflicts}
+		}
+		return nil, nil, errors.New("conflicting existing MCP server: " + conflicts[0])
 	}
 	if len(changed) == 0 {
 		return change.Before, nil, nil
 	}
-	slices.Sort(changed)
 	return doc.update(map[string]json.RawMessage{"mcpServers": servers.update(updates)}), changed, nil
+}
+
+func validKiroMCPServer(raw json.RawMessage) bool {
+	server, err := parseSettingsObject(raw)
+	if err != nil {
+		return false
+	}
+	var entry struct {
+		Args, AutoApprove  []*string
+		DisabledTools      []*string
+		OAuthScopes        []*string
+		Env, Headers       map[string]string
+		OAuth              map[string]json.RawMessage
+		Timeout, TimeoutMs uint64
+		Disabled           bool
+	}
+	if json.Unmarshal(raw, &entry) != nil || slices.Contains(entry.Args, nil) ||
+		slices.Contains(entry.AutoApprove, nil) || slices.Contains(entry.DisabledTools, nil) ||
+		slices.Contains(entry.OAuthScopes, nil) {
+		return false
+	}
+	var transport string
+	kind := server.get("type")
+	if kind != nil && (json.Unmarshal(kind, &transport) != nil || transport == "") {
+		return false
+	}
+	if command := server.get("command"); command != nil {
+		var executable string
+		return json.Unmarshal(command, &executable) == nil && strings.TrimSpace(executable) != "" &&
+			server.get("url") == nil && (transport == "" || transport == "stdio")
+	}
+	var address string
+	if json.Unmarshal(server.get("url"), &address) != nil {
+		return false
+	}
+	endpoint, err := url.Parse(address)
+	return err == nil && endpoint.Hostname() != "" && (endpoint.Scheme == "https" || endpoint.Scheme == "http") &&
+		server.get("args") == nil && (transport == "" || transport == "http" || transport == "sse")
 }
 
 func exactMCPServer(current, previous json.RawMessage) bool {

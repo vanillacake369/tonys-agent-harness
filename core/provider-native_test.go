@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -26,32 +27,32 @@ func TestNativeSettingsCLI(t *testing.T) {
 	must(t, err)
 	put(t, filepath.Join(c.repo, "provider/provider-catalog.json"), string(catalog))
 
-	out, err := setupInTerminal(binary, "empty\n\n", "y\ny\nn\ny\nn\n")
+	out, err := setupInTerminal(binary, "empty\n\n", "")
 	must(t, err)
-	for _, provider := range []string{"Claude", "Codex", "Kiro"} {
-		if !strings.Contains(string(out), provider+" settings target") {
-			t.Fatalf("setup did not surface %s independently: %s", provider, out)
-		}
+	if strings.Contains(string(out), "Manage these keys?") || exists(filepath.Join(c.state, nativeApprovalFile)) {
+		t.Fatalf("setup still requested native settings approval: %s", out)
 	}
 
 	put(t, filepath.Join(c.workspace, "skill/example/SKILL.md"),
 		"---\nname: example\ndescription: Synthetic fixture.\n---\n\nFixture.\n\n"+
 			"```json composition\n{\"requires\":[],\"hints\":[]}\n```\n")
-	var report struct {
+	type applyReport struct {
 		Outcome         string
-		SourceChanged   bool                                  `json:"source_changed"`
-		RuntimeChanged  bool                                  `json:"runtime_changed"`
-		ProviderChanged bool                                  `json:"providers_changed"`
-		Phases          *deploymentProgress                   `json:"phase_results"`
-		Settings        []struct{ Name, Result, Path string } `json:"provider_settings"`
+		SourceChanged   bool                     `json:"source_changed"`
+		RuntimeChanged  bool                     `json:"runtime_changed"`
+		ProviderChanged bool                     `json:"providers_changed"`
+		Phases          *deploymentProgress      `json:"phase_results"`
+		Settings        []providerSettingsResult `json:"provider_settings"`
+		ConflictCount   int                      `json:"skipped_conflict_count"`
 	}
+	var report applyReport
 	apply := func(args ...string) (map[string]string, error) {
 		t.Helper()
 		cmd := exec.Command(binary, append([]string{"apply", "--format", "json"}, args...)...)
 		var stdout strings.Builder
 		cmd.Stdout = &stdout
 		runErr := cmd.Run()
-		report.Phases = nil
+		report = applyReport{}
 		must(t, json.Unmarshal([]byte(stdout.String()), &report))
 		results := make(map[string]string)
 		for _, row := range report.Settings {
@@ -85,6 +86,8 @@ func TestNativeSettingsCLI(t *testing.T) {
 	if exists(c.archive) || exists(c.runtime) {
 		t.Fatal("preview changed runtime or ciphertext")
 	}
+	const hud = `{"type":"command", "command":"synthetic-hud", "padding":2}`
+	put(t, files["claude/settings.json"], `{"statusLine":`+hud+`,"unmanaged":1}`)
 	conflict := files["codex/config.toml"]
 	external := filepath.Join(temp(t), "managed-by-other-tool")
 	put(t, external, "# unmanaged synthetic file\n")
@@ -109,47 +112,151 @@ func TestNativeSettingsCLI(t *testing.T) {
 	repeated, err := apply()
 	must(t, err)
 	require(repeated, "UP_TO_DATE")
-	if exists(filepath.Join(home, ".kiro/settings/mcp.json")) || exists(providerMarker(c, "codex")) {
-		t.Fatal("settings approval affected unrelated MCP or Skills")
+	if exists(providerMarker(c, "codex")) || exists(filepath.Join(c.state, nativeApprovalFile)) {
+		t.Fatal("native settings apply created a skills approval or needed a stored settings approval")
 	}
-	project := temp(t)
-	approveMCP := func() {
-		t.Helper()
-		out, err := setupInTerminal(binary, "\n", "\ny\n\ny\n\ny\n", "--claude-project", project)
-		if err != nil || !strings.Contains(string(out), "Public MCP: atlassian https://") {
-			t.Fatalf("MCP approval failed: %v\n%s", err, out)
+	claudeSettings, err := os.ReadFile(files["claude/settings.json"])
+	must(t, err)
+	var claudeValues struct{ EditorMode string }
+	must(t, json.Unmarshal(claudeSettings, &claudeValues))
+	if !bytes.Contains(claudeSettings, []byte(hud)) || claudeValues.EditorMode != "vim" {
+		t.Fatalf("Claude HUD did not coexist with the managed settings: %s", claudeSettings)
+	}
+	for _, row := range report.Settings {
+		if row.Name == "claude" && row.Kind == "settings" && strings.Join(row.PreservedKeys, ",") != "statusLine" {
+			t.Fatalf("missing Claude status preservation report: %#v", row)
 		}
 	}
-	approveMCP()
-	firstMCP, err := apply()
+
+	project := temp(t)
+	firstMCP, err := apply("--claude-project", project)
 	must(t, err)
+	if firstMCP["claude/.mcp.json"] != "APPLIED" || exists(filepath.Join(c.state, nativeApprovalFile)) {
+		t.Fatalf("a directly selected project did not apply without setup: %v", firstMCP)
+	}
+	setupProject := exec.Command(binary, "setup", "--claude-project", project)
+	if out, err = setupProject.CombinedOutput(); err != nil {
+		t.Fatalf("could not remember a project without prompts: %v\n%s", err, out)
+	}
 	mcpFiles := map[string]string{
 		"claude/.mcp.json":  filepath.Join(project, ".mcp.json"),
 		"codex/config.toml": files["codex/config.toml"],
 		"kiro/mcp.json":     filepath.Join(home, ".kiro/settings/mcp.json"),
 	}
-	replacement := "https://reviewed.example/mcp"
-	updated := strings.Replace(string(catalog), "https://mcp.atlassian.com/v2/mcp", replacement, 1)
-	put(t, filepath.Join(c.repo, "provider/provider-catalog.json"), updated)
-	blocked, err := apply()
-	if err == nil {
-		t.Fatal("catalog endpoint changed without explicit approval")
+	kiroMCP, kiroSettings := mcpFiles["kiro/mcp.json"], files["kiro/cli.json"]
+	root, marker, _ := nativePaths(kiroMCP, false)
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		must(t, err)
+		return data
 	}
-	for target := range mcpFiles {
-		if firstMCP[target] != "APPLIED" || blocked[target] != "BLOCKED" {
-			t.Fatalf("MCP settings state for %s: first=%v blocked=%v", target, firstMCP, blocked)
+	appliedMCP := read(kiroMCP)
+	const existing = `{"mcpServers":{"context7":{"command":"fixture-mcp","args":["synthetic-private-arg"]}}}`
+	const malformed = `{"mcpServers":{"atlassian":{"command":"fixture-mcp"},"context7":{"url":false}}}`
+	ciphertext := read(c.archive)
+	liveBefore, err := livePath(c)
+	must(t, err)
+	must(t, os.Remove(kiroSettings))
+	put(t, kiroMCP, malformed)
+	invalid, err := apply()
+	liveAfter, liveErr := livePath(c)
+	must(t, liveErr)
+	if err == nil || report.Outcome != "BLOCKED" || report.ConflictCount != 0 ||
+		invalid["kiro/mcp.json"] != "BLOCKED" || invalid["kiro/cli.json"] != "DEFERRED" ||
+		exists(kiroSettings) || liveBefore != liveAfter || !bytes.Equal(ciphertext, read(c.archive)) {
+		t.Fatalf("malformed MCP entry did not block before writes: %#v, %v", report, err)
+	}
+	put(t, kiroMCP, existing)
+	approvalPath := filepath.Join(c.state, nativeApprovalFile)
+	var oldRecords []nativeApproval
+	must(t, json.Unmarshal(read(approvalPath), &oldRecords))
+	oldRecords = append(oldRecords, nativeApproval{
+		Name: "kiro", Kind: "settings", Path: kiroSettings, Settings: hashBytes([]byte("old scope")),
+	})
+	must(t, writeNativeApprovals(c, oldRecords))
+	const tuiKey = `"chat.statusLine.tui": {`
+	withDate := strings.Replace(string(catalog), tuiKey, tuiKey+` "date": true,`, 1)
+	put(t, filepath.Join(c.repo, "provider/provider-catalog.json"), withDate)
+	preserved := map[string][]byte{kiroMCP: read(kiroMCP), marker: read(marker), approvalPath: read(approvalPath)}
+	checkPreserved := func() {
+		t.Helper()
+		for path, before := range preserved {
+			if !bytes.Equal(before, read(path)) {
+				t.Fatalf("rewrote preserved file %s", path)
+			}
+		}
+		backups, err := filepath.Glob(filepath.Join(root, ".mcp.json.harness-backup-*"))
+		must(t, err)
+		if len(backups) != 0 {
+			t.Fatalf("backed up a preserved file: %v", backups)
 		}
 	}
-	approveMCP()
+	put(t, marker, `{"owner":"foreign fixture"}`)
+	unsafe, err := apply()
+	if err == nil || report.Outcome != "BLOCKED" || report.ConflictCount != 0 ||
+		unsafe["kiro/mcp.json"] != "BLOCKED" || exists(kiroSettings) {
+		t.Fatalf("foreign MCP ownership did not block preflight: %#v", report)
+	}
+	put(t, marker, string(preserved[marker]))
+	t.Setenv("VISUAL", "true")
+	editOutput, err := exec.Command(binary, "edit", "skill/example", "--apply").CombinedOutput()
+	if err == nil || !strings.Contains(string(editOutput), "BLOCKED") || !exists(c.workspace) {
+		t.Fatalf("edit --apply did not retain the workspace: %v, %s", err, editOutput)
+	}
+	preview, err = apply("--dry-run")
+	must(t, err)
+	if report.Outcome != "PLANNED" || report.ConflictCount != 1 || preview["kiro/mcp.json"] != "SKIPPED_CONFLICT" ||
+		preview["kiro/cli.json"] != "PLANNED" || exists(kiroSettings) {
+		t.Fatalf("unexpected conflict preview: %#v", report)
+	}
+	checkPreserved()
+	textPreview, err := exec.Command(binary, "apply", "--dry-run").CombinedOutput()
+	must(t, err)
+	firstLine, _, _ := strings.Cut(string(textPreview), "\n")
+	if !strings.Contains(firstLine, "skipped_conflict_count=1") ||
+		!strings.Contains(string(textPreview), "mcpServers.context7") ||
+		strings.Contains(string(textPreview), "synthetic-private-arg") {
+		t.Fatalf("unexpected conflict diagnostics: %s", textPreview)
+	}
+	skipped, err := apply()
+	must(t, err)
+	if report.Outcome != "APPLIED" || report.ConflictCount != 1 || skipped["kiro/cli.json"] != "APPLIED" ||
+		skipped["kiro/mcp.json"] != "SKIPPED_CONFLICT" || !exists(kiroSettings) {
+		t.Fatalf("default apply did not continue after preserving the MCP file: %#v", report)
+	}
+	var kiroValues map[string]map[string]bool
+	must(t, json.Unmarshal(read(kiroSettings), &kiroValues))
+	if !kiroValues["chat.statusLine.tui"]["date"] {
+		t.Fatalf("changed Kiro declaration was not applied with the old scope record: %s", read(kiroSettings))
+	}
+	for _, row := range report.Settings {
+		if row.Path == kiroMCP && (row.ConflictCode != "MCP_ENTRY_CONFLICT" ||
+			strings.Join(row.ConflictKeys, ",") != "mcpServers.context7" ||
+			row.Written || row.Backup != "" || len(row.Keys) != 0) {
+			t.Fatalf("incorrect JSON details for the preserved MCP file: %#v", row)
+		}
+	}
+	checkPreserved()
+	repeated, err = apply()
+	must(t, err)
+	if report.Outcome != "UP_TO_DATE" || report.ConflictCount != 1 || repeated["kiro/mcp.json"] != "SKIPPED_CONFLICT" {
+		t.Fatalf("retry lost the conflict: %#v", report)
+	}
+	put(t, kiroMCP, string(appliedMCP))
+
+	replacement := "https://reviewed.example/mcp"
+	updated := strings.Replace(withDate, "https://mcp.atlassian.com/v2/mcp", replacement, 1)
+	put(t, filepath.Join(c.repo, "provider/provider-catalog.json"), updated)
 	changedMCP, err := apply()
 	if err != nil {
-		t.Fatalf("reapproved owned endpoints did not apply: %v, %v", err, changedMCP)
+		t.Fatalf("changed owned endpoints did not apply directly: %v, %v", err, changedMCP)
 	}
 	for target, path := range mcpFiles {
 		data, err := os.ReadFile(path)
 		must(t, err)
 		if changedMCP[target] != "APPLIED" || !strings.Contains(string(data), replacement) {
-			t.Fatalf("reapproved endpoint missing for %s: %s %v", target, data, changedMCP)
+			t.Fatalf("changed endpoint missing for %s: %s %v", target, data, changedMCP)
 		}
 	}
 	movedProject := project + "-moved"
@@ -165,10 +272,6 @@ func TestNativeSettingsCLI(t *testing.T) {
 	removed, err := json.Marshal(catalogWithoutMCP)
 	must(t, err)
 	put(t, filepath.Join(c.repo, "provider/provider-catalog.json"), string(removed))
-	out, err = setupInTerminal(binary, "\n", "\ndisable\n\ndisable\n\ndisable\n")
-	if err != nil || strings.Count(string(out), "Revoke the previous approval?") != 3 {
-		t.Fatalf("setup did not offer to revoke the removed scopes: %v\n%s", err, out)
-	}
 	converged, err := apply()
 	must(t, err)
 	require(converged, "UP_TO_DATE")
@@ -176,7 +279,7 @@ func TestNativeSettingsCLI(t *testing.T) {
 		data, err := os.ReadFile(path)
 		must(t, err)
 		if !strings.Contains(string(data), replacement) {
-			t.Fatal("revoking a scope removed existing provider configuration")
+			t.Fatal("removing a declaration deleted existing provider configuration")
 		}
 	}
 }
@@ -253,7 +356,7 @@ func TestNativeApplyPartialFailureAndRetry(t *testing.T) {
 		})
 	}
 	must(t, writeNativeApprovals(c, approvals))
-	plans, err := planNativeSettings(c, nil)
+	plans, err := planNativeSettings(c, nil, false, "")
 	must(t, err)
 	changed := filepath.Join(root, "codex", "settings.json")
 	put(t, changed, "saved while planning\n")
@@ -270,7 +373,7 @@ func TestNativeApplyPartialFailureAndRetry(t *testing.T) {
 	if string(actual) != "saved while planning\n" {
 		t.Fatal("apply overwrote the concurrent edit")
 	}
-	retry, err := planNativeSettings(c, nil)
+	retry, err := planNativeSettings(c, nil, false, "")
 	must(t, err)
 	must(t, applyNativeSettings(c, retry))
 	actual, err = os.ReadFile(retry[1].result.Backup)
@@ -292,7 +395,7 @@ func TestPlanRejectsCandidateAboveNativeSizeLimit(t *testing.T) {
 	must(t, writeNativeApprovals(c, []nativeApproval{
 		{Name: "codex", Kind: target.Kind, Path: target.Path, Settings: nativeScope(target.Settings, false)},
 	}))
-	plans, err := planNativeSettings(c, nil)
+	plans, err := planNativeSettings(c, nil, false, "")
 	if err == nil || nativeResults(plans)[0].Result != "BLOCKED" {
 		t.Fatalf("plan accepted oversized output: %v, %v", nativeResults(plans), err)
 	}
@@ -322,19 +425,19 @@ func TestNativeOwnershipRecoveryRequiresEvidence(t *testing.T) {
 	must(t, writeNativeApprovals(c, []nativeApproval{
 		{Name: "codex", Kind: target.Kind, Path: target.Path, Settings: nativeScope(target.Settings, false)},
 	}))
-	plans, err := planNativeSettings(c, nil)
+	plans, err := planNativeSettings(c, nil, false, "")
 	must(t, err)
 	_, marker, _ := nativePaths(target.Path, false)
 	must(t, plans[0].prepareOwnership(marker, nil))
 	put(t, target.Path, "original\napproved\n")
-	recovered, err := planNativeSettings(c, nil)
+	recovered, err := planNativeSettings(c, nil, false, "")
 	must(t, err)
 	if recovered[0].result.Result != "UP_TO_DATE" || !recovered[0].owner.pendingApplied(recovered[0].before) {
 		t.Fatal("the verified candidate did not recover its ownership record")
 	}
 	for _, edit := range []string{"unrelated user edit\napproved\n", "unrelated user edit\n"} {
 		put(t, target.Path, edit)
-		ambiguous, err := planNativeSettings(c, nil)
+		ambiguous, err := planNativeSettings(c, nil, false, "")
 		if err == nil || ambiguous[0].result.Result != "BLOCKED" {
 			t.Errorf("plan inferred ownership after an external edit: %v, %v", nativeResults(ambiguous), err)
 		}
@@ -359,7 +462,7 @@ func TestClaudeApplyPreservesLegacyOwnershipForRollback(t *testing.T) {
 	must(t, writeNativeApprovals(c, []nativeApproval{
 		{Name: "claude", Kind: target.Kind, Path: target.Path, Settings: nativeScope(target.Settings, false)},
 	}))
-	plans, err := planNativeSettings(c, nil)
+	plans, err := planNativeSettings(c, nil, false, "")
 	must(t, err)
 	must(t, applyNativeSettings(c, plans))
 	result := plans[0].result
@@ -375,7 +478,7 @@ func TestClaudeApplyPreservesLegacyOwnershipForRollback(t *testing.T) {
 	}
 }
 
-func TestSetupCanReplaceOutdatedLegacyClaudeScope(t *testing.T) {
+func TestApplyPlansSettingsWithOutdatedLegacyClaudeScope(t *testing.T) {
 	c := fixtureConfig(t)
 	target := nativeFixtureTarget(t, temp(t), "settings.json")
 	target.LegacyApproval = func([]byte, string) (string, error) { return "", nil }
@@ -383,19 +486,22 @@ func TestSetupCanReplaceOutdatedLegacyClaudeScope(t *testing.T) {
 	old, err := json.Marshal(map[string]string{"profile": filepath.Dir(target.Path)})
 	must(t, err)
 	put(t, filepath.Join(c.state, "claude-settings.json"), string(old))
-	if _, err = planNativeSettings(c, nil); err == nil {
-		t.Fatal("legacy approval authorized a new managed key")
-	}
-	current, err := describeNativeSetup(c, "")
+	plans, err := planNativeSettings(c, nil, false, "")
 	must(t, err)
-	if len(current.targets) != 1 || current.targets[0].CurrentSettings {
-		t.Fatalf("setup reported a stale legacy scope as current: %#v", current.targets)
+	if len(plans) != 1 || plans[0].result.Result != "PLANNED" {
+		t.Fatalf("outdated compatibility record prevented reconciliation: %#v", plans)
 	}
-	choice := SetupNativeChoice{Name: "claude", Kind: target.Kind, Scope: "settings", Enable: true}
-	rows, err := nextNativeApprovals(c, SetupRequest{Native: []SetupNativeChoice{choice}}, current)
-	must(t, err)
-	must(t, writeNativeApprovals(c, rows))
-	if _, err = planNativeSettings(c, nil); err != nil {
-		t.Fatalf("reapproved Claude scope remains blocked: %v", err)
+}
+
+func TestNativePlanRejectsOverlappingDefaultPaths(t *testing.T) {
+	c := fixtureConfig(t)
+	target := nativeFixtureTarget(t, temp(t), "settings.json")
+	c.native = map[string]NativeAdapter{
+		"claude": nativeFixtureAdapter{"claude", []NativeTarget{target}},
+		"kiro":   nativeFixtureAdapter{"kiro", []NativeTarget{target}},
+	}
+	_, err := planNativeSettings(c, nil, false, "")
+	if err == nil || !strings.Contains(err.Error(), "overlapping provider settings targets") || exists(target.Path) {
+		t.Fatalf("overlapping settings paths did not fail preflight: %v", err)
 	}
 }

@@ -181,10 +181,12 @@ func reconcile(c config, cmd string) error {
 }
 
 func reconcileFormat(c config, cmd string, jsonOutput bool) error {
-	return reconcileWithOptions(c, cmd, false, ReconcileRequest{JSON: jsonOutput})
+	return reconcileWithOptions(c, cmd, false, ReconcileRequest{JSON: jsonOutput}, false)
 }
 
-func reconcileWithOptions(c config, cmd string, quiet bool, req ReconcileRequest) (resultErr error) {
+func reconcileWithOptions(
+	c config, cmd string, quiet bool, req ReconcileRequest, deferMCPConflicts bool,
+) (resultErr error) {
 	if cmd != "plan" && cmd != "sync" && cmd != "lock" && cmd != "unlock" {
 		return errors.New("unknown command")
 	}
@@ -283,7 +285,8 @@ func reconcileWithOptions(c config, cmd string, quiet bool, req ReconcileRequest
 	return deploy(c, deployment{
 		stage: stage, root: root, nodes: nodes, plain: after, before: before,
 		changed: changed, plan: cmd == "plan", editing: editing, jsonOutput: req.JSON, verbose: req.Verbose,
-		archiveBase: archiveBase, skipProviders: req.SkipProviders,
+		archiveBase: archiveBase, skipProviders: req.SkipProviders, deferMCPConflicts: deferMCPConflicts,
+		claudeProject: req.ClaudeProject,
 	})
 }
 
@@ -414,6 +417,7 @@ func (a Application) editWorkspace(target string, apply bool) error {
 type ReconcileRequest struct {
 	Plan, JSON, Verbose bool
 	SkipProviders       []string
+	ClaudeProject       string
 }
 
 func Reconcile(req ReconcileRequest) error {
@@ -427,7 +431,7 @@ func (a Application) runReconcile(req ReconcileRequest) error {
 	}
 	return withInitializedState(func(c config) error {
 		c.native = a.nativeAdapters()
-		return reconcileWithOptions(c, cmd, false, req)
+		return reconcileWithOptions(c, cmd, false, req, true)
 	})
 }
 

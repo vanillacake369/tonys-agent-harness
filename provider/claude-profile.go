@@ -32,7 +32,13 @@ func migrateClaudeStatusLine(before, desired json.RawMessage, change core.Native
 		return nil, errors.New("invalid Claude statusLine")
 	}
 	command := claudeCommand(line)
-	if before == nil || command == claudeCommand(want) || command != "" && command == change.Legacy {
+	if before == nil {
+		return mergeClaudeObject(line, desired, false)
+	}
+	if strings.TrimSpace(command) == "" || strings.ContainsRune(command, 0) {
+		return nil, errors.New("invalid Claude statusLine command")
+	}
+	if command == claudeCommand(want) || command == change.Legacy {
 		return mergeClaudeObject(line, desired, false)
 	}
 	// 읽어 온 명령이 이전에 배포한 인라인 기본값과 정확히 일치할 때만 갱신한다.
@@ -41,7 +47,10 @@ func migrateClaudeStatusLine(before, desired json.RawMessage, change core.Native
 		return mergeClaudeObject(line, desired, false)
 	}
 	if !managedClaudeRenderer(change, command) {
-		return nil, errors.New("unmanaged Claude statusLine command")
+		if change.PreserveKey != nil {
+			change.PreserveKey("statusLine")
+		}
+		return before, nil
 	}
 	return mergeClaudeObject(line, desired, true)
 }

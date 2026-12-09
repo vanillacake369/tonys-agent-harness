@@ -121,15 +121,16 @@ Go import는 `main → cli, core, provider`, `cli → core`, `provider → core`
 
 ## 공통 Provider 설정 계약
 
-1. **등록과 승인.** 카탈로그에는 Provider마다 이름, 네이티브 파일 형식, 설정 종류, 관리 가능한 키를 선언한다. `setup`은 같은 승인 흐름으로 Provider·대상 경로·관리 범위를 표시한다. Skill 링크 승인과 설정 파일 쓰기 승인은 별도로 기록한다. MCP 설정의 추가·변경도 해당 대상의 명시적 승인에 포함한다. 연결, OAuth, 도구 자동 승인은 기존 사용자 권한에서 결정한다.
-2. **계획.** `Plan`은 승인된 대상의 현재 파일과 선언을 읽어 조각, 관리 키 변경 목록, 충돌과 적용 가능 여부를 반환한다. 모든 승인 대상의 사전 검증을 마친 뒤 Vault 커밋을 시작한다. `apply --dry-run`은 설정 파일·소유권 표시·백업을 생성하거나 변경하지 않는다. 결과에는 경로·키·판정만 남기고 설정 값과 자격증명은 출력하지 않는다.
-3. **적용.** Core가 Vault → Runtime → Provider 링크 → 네이티브 설정 순서로 진행한다. 어댑터는 각 대상의 잠금 아래 승인 범위·소유권·원본 변경 여부를 재확인한 뒤 백업과 원자적 교체를 수행한다. 관리 키의 의미가 같으면 파일 바이트를 그대로 둔다. 편집이 필요하면 비관리 키·주석·기존 형식을 가능한 한 보존하고, 안전하게 병합할 수 없는 형식은 충돌로 보고한다. Home Manager 등 기존 관리자가 소유한 경로에서 쓰기 충돌을 감지한다. 파일별 관리 주체는 한 곳이다.
-   MCP 주소 변경은 다시 승인하고, 파일 속 엔트리가 Harness가 기록한 이전 엔트리와 일치할 때 반영한다.
+1. **대상 선택.** 카탈로그에는 Provider마다 이름, 네이티브 파일 형식, 설정 종류, 관리 가능한 키를 선언한다. `apply`는 현재 프로필에서 선언을 적용한다. Claude 프로젝트 MCP는 명시적으로 지정하거나 기억한 경로를 사용한다. Skill 링크 접근은 Provider 연결에서 정한다. OAuth와 도구 권한은 클라이언트에서 정한다.
+2. **계획.** `Plan`은 현재 파일과 선언을 읽어 조각, 관리 키 변경 목록, 충돌과 적용 가능 여부를 반환한다. 모든 대상의 사전 검증을 마친 뒤 Vault 커밋을 시작한다. `apply --dry-run`은 설정 파일·소유권 표시·백업을 생성하거나 변경하지 않는다. 결과에는 경로·키·판정만 남기고 설정 값과 자격증명은 출력하지 않는다.
+3. **적용.** Core가 Vault → Runtime → Provider 링크 → 네이티브 설정 순서로 진행한다. 어댑터는 각 대상의 잠금 아래 대상 선택 기록·소유권·원본 변경 여부를 재확인한 뒤 백업과 원자적 교체를 수행한다. 관리 키의 의미가 같으면 파일 바이트를 그대로 둔다. 편집이 필요하면 비관리 키·주석·기존 형식을 가능한 한 보존하고, 안전하게 병합할 수 없는 형식은 충돌로 보고한다. Home Manager 등 기존 관리자가 소유한 경로에서 쓰기 충돌을 감지한다. 파일별 관리 주체는 한 곳이다.
+   MCP 주소 변경은 파일 속 엔트리가 Harness가 기록한 이전 엔트리와 일치할 때 반영한다.
    사용자가 자격증명이나 권한을 추가한 엔트리는 충돌로 보존한다.
-4. **결과와 재시도.** `provider_settings`는 Provider와 대상별 결과를 안정된 순서로 제공한다. 같은 입력 유형은 같은 상태를 받는다. 변경 예정은 `PLANNED`, 반영 완료는 `APPLIED`, 변경 없음은 `UP_TO_DATE`로 표시한다. 승인 없음·명시적 생략은 `SKIPPED`와 각각의 사유, 관리 충돌은 `BLOCKED`, 실행 실패는 `INCOMPLETE`, 앞 단계 실패로 미실행된 대상은 `DEFERRED`로 구분한다. 부분 실패의 `phase_results`에는 Vault·Runtime·Provider 링크 단계와 실패 지점을, 설정 행의 `written`에는 파일 교체 여부를 기록한다.
+4. **결과와 재시도.** `provider_settings`는 Provider와 대상별 결과를 안정된 순서로 제공한다. 같은 입력 유형은 같은 상태를 받는다. 변경 예정은 `PLANNED`, 반영 완료는 `APPLIED`, 변경 없음은 `UP_TO_DATE`로 표시한다. 경로 미지정·선언 없음·명시적 생략은 `SKIPPED`와 각각의 사유, 관리 충돌은 `BLOCKED`, 실행 실패는 `INCOMPLETE`, 앞 단계 실패로 미실행된 대상은 `DEFERRED`로 구분한다. 부분 실패의 `phase_results`에는 Vault·Runtime·Provider 링크 단계와 실패 지점을, 설정 행의 `written`에는 파일 교체 여부를 기록한다.
+   `apply`와 `apply --dry-run`에서는 검증을 통과한 Kiro MCP 엔트리 충돌을 `SKIPPED_CONFLICT`로 보고한다. MCP 파일 전체를 보존하고 나머지 대상을 처리한다. 보류 건수는 `skipped_conflict_count`에 표시한다. [보류 조건](specs/provider-native-conflict/design.md)
    재시도 시 성공한 대상은 `UP_TO_DATE`로 수렴한다. 파일 교체 도중 중단된 경우 후보 지문이 일치할 때 관리 기록을 복원한다.
    중단 사이에 다른 편집이 있어 기록을 검증할 수 없으면 대상 파일을 보존하고 충돌을 보고한다.
-5. **완료 기준.** Claude·Codex·Kiro에 공통 계약 테스트를 전부 적용한다. 신규 Provider도 같은 테스트에 등록한다. 필수 케이스는 조각 일치, 승인 여부, 미리보기 무변경, 비관리 키 보존, 소유권 충돌, 실패 후 재시도, 두 번째 적용 무변경이다. 공급자 전용 기능은 지원 버전과 실제 클라이언트가 읽는 설정으로 따로 확인한다.
+5. **완료 기준.** Claude·Codex·Kiro에 공통 계약 테스트를 전부 적용한다. 신규 Provider도 같은 테스트에 등록한다. 필수 케이스는 조각 일치, 기존 기록 없이 적용, 미리보기 무변경, 비관리 키 보존, 소유권 충돌, 실패 후 재시도, 두 번째 적용 무변경이다. 공급자 전용 기능은 지원 버전과 실제 클라이언트가 읽는 설정으로 따로 확인한다.
 
 ### Provider별 네이티브 설정
 
@@ -137,15 +138,15 @@ Go import는 `main → cli, core, provider`, `cli → core`, `provider → core`
 
 | Provider | 설정 대상 | 상태줄 처리와 인수 기준 |
 |---|---|---|
-| Claude | 승인된 프로필 `settings.json`. MCP는 별도로 승인된 프로젝트의 `.mcp.json` | `statusLine` 인라인 명령으로 출력하고 구 Harness 콜백을 전환한다. [상태줄](https://code.claude.com/docs/en/statusline#manually-configure-a-status-line) · [MCP 프로젝트 범위](https://code.claude.com/docs/en/mcp#project-scope) |
-| Codex | 승인된 `config.toml`의 환경설정과 `mcp_servers` | `[tui]`의 `status_line`으로 해당 릴리스가 지원하는 표시 항목을 선언한다. 기존 TOML 주석·비관리 키를 보존하고 실제 Codex TUI에서 적용을 확인한다. [설정 파일](https://learn.chatgpt.com/docs/config-file/config-basic) · [설정 참조](https://learn.chatgpt.com/docs/config-file/config-reference) |
-| Kiro | 승인된 `cli.json` 환경설정과 별도 `mcp.json` | 네이티브 Status line이 제공하는 표시 항목을 사용한다. Kiro CLI 3.6.2에서 `chat.statusLine.tui`, `chat.statusLine.lite`를 최상위 JSON 키로 읽는다. 각 객체의 `usage`와 `credits`를 활성화한다. 실제 터미널 표시 확인은 로그인된 합성 프로필의 인수 항목이다. [표시 설정](https://kiro.dev/docs/cli/chat/settings/#settings-display) · [CLI 설정 파일](https://kiro.dev/docs/cli/reference/settings/) · [MCP 설정 파일](https://kiro.dev/docs/mcp/configuration/) |
+| Claude | 현재 프로필의 `settings.json`. MCP는 지정한 프로젝트의 `.mcp.json` | `statusLine` 인라인 명령으로 출력하고 구 Harness 콜백을 전환한다. [상태줄](https://code.claude.com/docs/en/statusline#manually-configure-a-status-line) · [MCP 프로젝트 범위](https://code.claude.com/docs/en/mcp#project-scope) |
+| Codex | 현재 프로필의 `config.toml` 환경설정과 `mcp_servers` | `[tui]`의 `status_line`으로 해당 릴리스가 지원하는 표시 항목을 선언한다. 기존 TOML 주석·비관리 키를 보존하고 실제 Codex TUI에서 적용을 확인한다. [설정 파일](https://learn.chatgpt.com/docs/config-file/config-basic) · [설정 참조](https://learn.chatgpt.com/docs/config-file/config-reference) |
+| Kiro | 현재 프로필의 `cli.json` 환경설정과 별도 `mcp.json` | Kiro CLI 3.6.2의 `chat.statusLine.tui`와 `chat.statusLine.lite`에서 사용률, 잔여 크레딧, 세션 크레딧을 표시한다. Vi 입력 모드는 Classic 전용이다. 현재 터미널 UI에서 외부 편집기가 필요하면 `/editor`를 사용한다. [표시 설정](https://kiro.dev/docs/cli/chat/settings/#settings-display) · [CLI 설정 파일](https://kiro.dev/docs/cli/reference/settings/) · [MCP 설정 파일](https://kiro.dev/docs/mcp/configuration/) |
 
 ### Claude 전환 규칙
 
 1. `provider/claude-settings-defaults.json`에 검토된 `statusLine` 객체를 선언한다. Nix의 `claude-settings-fragment`와 Go 어댑터가 이 설정을 같은 원본에서 읽는다. 기존 카탈로그는 나머지 Claude 환경설정을 선언한다. Go는 패키징된 기본값으로 관리할 명령을 고정하고, 일반 카탈로그의 임의 `statusLine.command`는 거부한다.
-2. Claude Code가 `type: "command"`의 인라인 명령을 실행하고 세션 JSON을 표준 입력으로 전달한다. Harness의 산출물은 설정 파일이다. 기본 표시안은 모델명, 현재 디렉터리 이름, 컨텍스트 사용률을 한 줄에 출력한다. `jq`를 찾을 수 없거나 유효한 입력을 읽지 못하면 `Claude`를 표시한다. 누락된 사용률은 `--`로 표시하고, 세션 입력은 출력 데이터로만 다룬다. 이전 렌더러의 Git 조회와 추가 세션 지표는 이 기본 표시안에서 제거한다. Vim 모드는 Claude의 기본 표시를 사용한다. [Claude Code 상태줄 계약](https://code.claude.com/docs/en/statusline#manually-configure-a-status-line)
-3. 명시적으로 승인된 기존 콜백이나 현재 Harness 소유로 검증된 해시 경로를 전환 대상으로 취급한다. 사용자 상태줄 또는 소유권을 입증할 수 없는 콜백은 충돌로 보고하고 보존한다. [현재 소유권과 콜백 판정](https://github.com/vanillacake369/tonys-agent-harness/blob/339152ffb4de1c480d8f6389df1b13cbc1f0a2f8/core/provider-outport.go#L64-L122) · [현재 해시 경로 판정](https://github.com/vanillacake369/tonys-agent-harness/blob/339152ffb4de1c480d8f6389df1b13cbc1f0a2f8/core/provider-outport.go#L149-L189)
+2. Claude Code가 `type: "command"`의 인라인 명령을 실행하고 세션 JSON을 표준 입력으로 전달한다. 기본 표시안은 모델명과 추론 강도, 현재 디렉터리 이름, 컨텍스트와 5시간·주간 한도의 잔여율을 한 줄에 출력한다. 컨텍스트 값이 없으면 `--`를 표시하고, 아직 전달되지 않은 추론 강도와 사용 한도는 생략한다. `jq`를 찾을 수 없거나 유효한 입력을 읽지 못하면 `Claude`를 표시한다. Vim 모드는 Claude의 기본 표시를 사용한다. [Claude Code 상태줄 계약](https://code.claude.com/docs/en/statusline#manually-configure-a-status-line)
+3. 명시적으로 지정한 기존 콜백, 현재 Harness 소유로 검증된 해시 경로, 또는 이전 배포본의 인라인 명령과 정확히 일치하는 값을 전환 대상으로 취급한다. 다른 유효한 사용자 콜백은 보존하고 `preserved_keys`에 표시한다.
 4. 이전 관리 상태줄은 `settings.json`을 백업한 뒤 인라인 명령으로 교체한다. Harness가 소유한 해시 경로를 전환할 때만 `hideVimModeIndicator: true`를 정리해 기본 Vim 표시를 복원한다. 명시적으로 승인된 구 콜백은 명령과 타입만 적용하며 `padding` 등 나머지 설정은 보존한다. 구 버전의 소유권 마커와 실행 자산을 유지하고 새 상태는 별도 마커에 기록해, 백업한 설정 파일로 롤백할 수 있게 한다. 전환 뒤 구 자산을 회수할 때는 대상 소유권과 남은 참조를 확인한다. [Claude Code 설정 우선순위](https://code.claude.com/docs/en/settings#settings-precedence)
 
 ## 파일 변경표

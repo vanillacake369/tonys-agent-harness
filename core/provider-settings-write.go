@@ -123,7 +123,7 @@ func (p nativePlan) readAndMerge(c config, b nativeBinding, desired map[string]j
 		return p, err
 	}
 	if p.directory == nil && b.File == ".mcp.json" {
-		return p, errors.New("Claude project directory no longer exists. Review the approval with harness setup")
+		return p, errors.New("Claude project directory does not exist. Select a project with --claude-project")
 	}
 	if err = checkNativeLock(lock); err != nil {
 		return p, err
@@ -146,6 +146,7 @@ func (p nativePlan) readAndMerge(c config, b nativeBinding, desired map[string]j
 		return p, errors.New("provider settings changed after an interrupted apply; ownership could not be verified")
 	}
 	input := p.mergeInput()
+	input.PreserveKey = func(key string) { p.result.PreservedKeys = append(p.result.PreservedKeys, key) }
 	p.after, p.result.Keys, err = b.Merge(input, desired)
 	if err != nil {
 		return p, err
@@ -243,7 +244,7 @@ func (p nativePlan) revalidateLegacy() error {
 	input := p.mergeInput()
 	after, keys, err := p.binding.Merge(input, p.desired)
 	if err != nil || !bytes.Equal(after, p.after) || !slices.Equal(keys, p.result.Keys) {
-		return errors.Join(err, errors.New("Claude callback approval or source changed since planning"))
+		return errors.Join(err, errors.New("Claude callback source changed since planning"))
 	}
 	return nil
 }
@@ -260,7 +261,7 @@ func (p nativePlan) verify(c config, directory os.FileInfo, marker string, expec
 	}
 	approvals, err := readNativeApprovals(c, []nativeBinding{p.binding})
 	if err != nil || !slices.Equal(p.approvals, approvals) {
-		return errors.Join(err, errors.New("provider settings approval changed; retry harness apply"))
+		return errors.Join(err, errors.New("provider settings target selection changed; retry harness apply"))
 	}
 	if err := sameNativeOwnership(marker, p.ownerRaw); err != nil {
 		return err

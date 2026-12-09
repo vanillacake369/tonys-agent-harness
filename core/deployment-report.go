@@ -25,9 +25,19 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 	case d.changed || drift || d.providersChanged || d.hasNativeResult("APPLIED"):
 		outcome = "APPLIED"
 	}
+	var skippedConflicts int
+	for _, row := range d.settings {
+		if row.Result == nativeSkippedConflict {
+			skippedConflicts++
+		}
+	}
 	if !d.jsonOutput {
-		fmt.Fprintf(output, "%s source_changed=%t runtime_changed=%t added=%d removed=%d modified=%d\n", outcome,
+		fmt.Fprintf(output, "%s source_changed=%t runtime_changed=%t added=%d removed=%d modified=%d", outcome,
 			d.changed, drift, changes.Added, changes.Removed, changes.Modified)
+		if skippedConflicts != 0 {
+			fmt.Fprintf(output, " skipped_conflict_count=%d", skippedConflicts)
+		}
+		fmt.Fprintln(output)
 		fmt.Fprintf(output, "providers_changed=%t\n", d.providersChanged)
 		if d.phases != nil {
 			fmt.Fprintf(output, "vault=%s runtime=%s provider_links=%s failed_stage=%q\n",
@@ -55,6 +65,9 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 	if len(d.settings) != 0 {
 		report["provider_settings"] = d.settings
 	}
+	if skippedConflicts != 0 {
+		report["skipped_conflict_count"] = skippedConflicts
+	}
 	if d.phases != nil {
 		report["phase_results"] = d.phases
 	}
@@ -70,8 +83,15 @@ func writeProviderReport(output io.Writer, d deployment) {
 		}
 	}
 	for _, row := range d.settings {
-		fmt.Fprintf(output, "provider_settings=%s result=%s kind=%s path=%q written=%t keys=%s\n",
+		fmt.Fprintf(output, "provider_settings=%s result=%s kind=%s path=%q written=%t keys=%s",
 			row.Name, row.Result, row.Kind, row.Path, row.Written, strings.Join(row.Keys, ","))
+		if len(row.ConflictKeys) != 0 {
+			fmt.Fprintf(output, " conflict_keys=%q", strings.Join(row.ConflictKeys, ","))
+		}
+		if len(row.PreservedKeys) != 0 {
+			fmt.Fprintf(output, " preserved_keys=%q", strings.Join(row.PreservedKeys, ","))
+		}
+		fmt.Fprintln(output)
 		if row.Backup != "" {
 			fmt.Fprintf(output, "Backup: %s\n", row.Backup)
 		}

@@ -52,6 +52,7 @@ func commandApply(application core.Application) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&req.Plan, "dry-run", false, "Preview without deployment")
 	cmd.Flags().StringArrayVar(&req.SkipProviders, "skip-provider", nil, "Defer a provider with no runtime links")
+	cmd.Flags().StringVar(&req.ClaudeProject, "claude-project", "", "Absolute Claude project path for this apply")
 	cmd.Flags().BoolVar(&req.Verbose, "verbose", false, "Include capability IDs")
 	cmd.Flags().StringVar(&format, "format", "text", "Output: text or json")
 	return cmd

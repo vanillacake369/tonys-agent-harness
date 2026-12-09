@@ -3,7 +3,7 @@
 여러 AI 도구를 같이 쓰다 보면 같은 스킬을 도구마다 복사하고, 바꾼 설정이 한쪽에만 남기
 쉽습니다. Harness는 Claude Code, Codex, Kiro에서 같은 구성을 쓰면서 팀 내부 설정을
 안전하게 보관하려고 만든 로컬 CLI입니다. 원본은 암호화된 Vault에 두고,
-`harness apply`로 검증한 구성을 승인한 도구에 배포합니다.
+`harness apply`로 검증한 구성을 배포합니다.
 
 ## 설치
 
@@ -61,25 +61,27 @@ harness apply
 
 ### Provider 터미널 설정과 MCP
 
-`harness setup`에서 Claude Code, Codex, Kiro의 설정 파일과 관리할 키를 확인하고 승인합니다.
-스킬 접근과 MCP 서버 관리는 각각 승인합니다. `harness apply --dry-run`으로 대상별 계획을 보고,
-`harness apply --format json`의 `provider_settings`에서 적용·충돌·보류 결과를 확인할 수 있습니다.
+`harness apply`는 현재 프로필에 카탈로그의 터미널 설정과 MCP 선언을 적용합니다.
+스킬 접근 권한은 `harness provider connect`와 `disconnect`로 관리합니다.
+설정 파일별 변경은 `harness apply --dry-run --format json`의 `provider_settings`에서 확인하세요.
 
 | Provider | 터미널 설정 | MCP 설정 |
 | --- | --- | --- |
-| Claude Code | `~/.claude/settings.json` 또는 `CLAUDE_CONFIG_DIR` 프로필의 `settings.json` | `harness setup --claude-project /absolute/project`에서 선택한 프로젝트의 `.mcp.json` |
+| Claude Code | `~/.claude/settings.json` 또는 `CLAUDE_CONFIG_DIR` 프로필의 `settings.json` | `harness apply --claude-project /absolute/project`가 지정한 프로젝트의 `.mcp.json`. `harness setup --claude-project /absolute/project`는 경로를 기억합니다. |
 | Codex | `~/.codex/config.toml` 또는 `CODEX_HOME` 프로필의 `config.toml` | 같은 파일의 `mcp_servers` |
 | Kiro | `~/.kiro/settings/cli.json` 또는 `KIRO_HOME` 프로필의 `settings/cli.json` | 같은 설정 디렉터리의 `mcp.json` |
 
-각 클라이언트가 지원하는 상태줄 옵션을 해당 파일에 기록합니다. Claude Code는 `jq`로 한 줄을
-표시합니다. 기존 Claude 설정이 `harness provider claude-statusline`을 호출한다면 새 버전에서
-`harness setup --claude-legacy-harness /absolute/path/to/harness`를 실행해 Claude 설정 관리를 승인한 뒤
+Claude Code의 기본 상태줄은 `jq`로 한 줄을 표시합니다. 기존 Claude HUD 같은 사용자 상태줄이 있으면
+`preserved_keys`에 `statusLine`을 표시하고 같은 파일의 다른 선언만 병합합니다.
+이전 `harness provider claude-statusline` 콜백을 전환하려면
+`harness setup --claude-legacy-harness /absolute/path/to/harness`로 사용할 콜백 경로를 지정한 뒤
 `harness apply --dry-run`과 `harness apply`를 실행합니다. 경로는 기존 `statusLine.command`에 기록된
 실행 파일과 같아야 합니다. 이전 버전이 복사한 해시 경로를 사용하는 경우에는 해당 실행 파일을
 보존한 상태에서 미리보기와 적용을 실행합니다.
 
-설정 적용 중 기존 파일은 백업합니다. 사용자가 관리하는 상태줄 명령, 같은 이름의 별도 MCP
-설정, Home Manager가 연결한 설정 파일과 충돌하면 적용을 멈추고 대상 경로를 보고합니다.
+기존 파일을 교체할 때는 먼저 백업합니다. 유효한 Kiro MCP 엔트리가 선언과 충돌하면
+`mcp.json` 전체를 보존하고 다른 파일은 계속 처리합니다. 결과에는 `SKIPPED_CONFLICT`와 보류 건수
+`skipped_conflict_count`가 표시됩니다. 잘못된 설정 구조, 경로, 소유권은 사전 점검에서 적용을 차단합니다.
 
 ## 개발
 

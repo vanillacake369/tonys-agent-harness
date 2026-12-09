@@ -3,7 +3,9 @@ package provider
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,6 +62,25 @@ func TestMCPMergeSafeguards(t *testing.T) {
 				t.Fatalf("merge dropped unmanaged content or added implicit approvals: %s", after)
 			}
 		})
+	}
+}
+
+func TestKiroMCPConflictKeys(t *testing.T) {
+	target := targetMCP("mcp.json", "", map[string]string{
+		"alpha": "https://example.org/alpha",
+		"beta":  "https://example.org/beta",
+		"gamma": "https://example.org/gamma",
+	}, false)
+	before := []byte(`{"mcpServers":{
+		"beta":{"type":"stdio","command":"fixture","args":["synthetic-arg"]},
+		"alpha":{"url":"https://different.example/alpha","headers":{"X-Test":"synthetic-value"}}
+	}}`)
+	after, keys, err := target.Merge(core.NativeMerge{Before: before}, target.MCP)
+	var conflict *core.NativeMCPConflict
+	if !errors.As(err, &conflict) || after != nil || len(keys) != 0 ||
+		!slices.Equal(conflict.Keys, []string{"mcpServers.alpha", "mcpServers.beta"}) ||
+		strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "different.example") {
+		t.Fatalf("unexpected merge result: %s %v %v", after, keys, err)
 	}
 }
 
