@@ -196,8 +196,11 @@ func validateCodexStatus(settings map[string]json.RawMessage) error {
 }
 
 func validCodexItems(items []string) bool {
+	allowed := []string{
+		"model-with-reasoning", "current-dir", "context-remaining", "five-hour-limit", "weekly-limit", "task-progress",
+	}
 	for _, item := range items {
-		if !slices.Contains([]string{"model-with-reasoning", "current-dir", "context-remaining"}, item) {
+		if !slices.Contains(allowed, item) {
 			return false
 		}
 	}

@@ -16,6 +16,7 @@ import (
 
 const legacyClaudeRenderer = "claude-statusline"
 const maxLegacyClaudeRenderer = 128 << 20
+const previousClaudeStatusLineDigest = "37a40b4e2f4fb23dea595b8c5d8e7cbea135afd9e7dcbebe34e20c1e9826c614"
 
 func migrateClaudeStatusLine(before, desired json.RawMessage, change core.NativeMerge) (json.RawMessage, error) {
 	want, err := parseSettingsObject(desired)
@@ -32,6 +33,11 @@ func migrateClaudeStatusLine(before, desired json.RawMessage, change core.Native
 	}
 	command := claudeCommand(line)
 	if before == nil || command == claudeCommand(want) || command != "" && command == change.Legacy {
+		return mergeClaudeObject(line, desired, false)
+	}
+	// 읽어 온 명령이 이전에 배포한 인라인 기본값과 정확히 일치할 때만 갱신한다.
+	digest := sha256.Sum256([]byte(command))
+	if hex.EncodeToString(digest[:]) == previousClaudeStatusLineDigest {
 		return mergeClaudeObject(line, desired, false)
 	}
 	if !managedClaudeRenderer(change, command) {

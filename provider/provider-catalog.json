@@ -29,7 +29,10 @@
       "skills_path": ".codex/skills",
       "default": true,
       "settings": {
-        "tui.status_line": ["model-with-reasoning", "current-dir", "context-remaining"]
+        "tui.status_line": [
+          "model-with-reasoning", "current-dir", "context-remaining",
+          "five-hour-limit", "weekly-limit", "task-progress"
+        ]
       }
     },
     {
@@ -39,8 +42,8 @@
       "name": "kiro",
       "skills_path": ".kiro/skills",
       "settings": {
-        "chat.statusLine.tui": { "usage": true, "credits": true },
-        "chat.statusLine.lite": { "usage": true, "credits": true }
+        "chat.statusLine.tui": { "usage": true, "credits": true, "sessionCredits": true },
+        "chat.statusLine.lite": { "usage": true, "credits": true, "sessionCredits": true }
       }
     }
   ],

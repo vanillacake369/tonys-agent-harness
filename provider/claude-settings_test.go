@@ -87,7 +87,14 @@ func TestClaudeDefaultStatusLineIsSafeAndHasFallbacks(t *testing.T) {
 		missingJQ         bool
 	}{
 		{"all fields", `{"model":{"display_name":"Opus"},"workspace":{"current_dir":"/x/project/"},
-			"context_window":{"used_percentage":42.9}}`, "Opus | project | ctx 43%\n", false},
+			"effort":{"level":"high"},"context_window":{"remaining_percentage":57.1},
+			"rate_limits":{"five_hour":{"used_percentage":23.5},"seven_day":{"used_percentage":41.2}}}`,
+			"Opus (high) | project | ctx 57% left | 5h 77% left | 7d 59% left\n", false},
+		{"used context fallback and one limit", `{"cwd":"/","context_window":{"used_percentage":80},
+			"rate_limits":{"seven_day":{"used_percentage":100}}}`, "Claude | / | ctx 20% left | 7d 0% left\n", false},
+		{"invalid optional fields", `{"effort":{"level":"unknown"},"context_window":{"remaining_percentage":101},
+			"rate_limits":{"five_hour":{"used_percentage":-1},"seven_day":{"used_percentage":"42"}}}`,
+			"Claude | -- | ctx --\n", false},
 		{"missing percentage", `{"model":{"id":"sonnet"},"cwd":"/x/pkg"}`, "sonnet | pkg | ctx --\n", false},
 		{"output data only", `{"model":{"display_name":"A\u001b[31m\u0085\u202eB$(printf injected)"},
 			"workspace":{"current_dir":"/repo/p\u0000kg\n\r\u2028"},

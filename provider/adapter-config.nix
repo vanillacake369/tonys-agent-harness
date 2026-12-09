@@ -81,7 +81,10 @@ let
   in
     if matches == [] then {} else (builtins.head matches).settings or {};
   codexPrefs = providerSettings "codex";
-  validCodexItem = item: builtins.elem item ["model-with-reasoning" "current-dir" "context-remaining"];
+  validCodexItem = item:
+    builtins.elem item [
+      "model-with-reasoning" "current-dir" "context-remaining" "five-hour-limit" "weekly-limit" "task-progress"
+    ];
   codexStatusLine =
     if codexPrefs == {} then []
     else if builtins.attrNames codexPrefs == ["tui.status_line"]
