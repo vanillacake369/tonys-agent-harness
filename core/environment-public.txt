@@ -52,6 +52,7 @@ core/skill-validate.sh
 core/skill-validate_test.sh
 core/source-reconcile.go
 core/source-reconcile_test.go
+core/source-selection_test.go
 core/state-config.go
 core/state-config_test.go
 core/state-guidance_test.go
