@@ -44,6 +44,12 @@ harness status
 `setup`에서 연결을 승인한 도구는 해당 Runtime의 전체 스킬을 읽을 수 있습니다.
 연결 상태는 `harness provider status`에서 확인하고, 접근을 해제할 때는
 `harness provider disconnect NAME`을 실행합니다.
+`harness provider status --verbose`는 활성 Runtime 세대와 기능 수, Provider 디렉터리의 관리(`managed`)·
+비관리(`unmanaged`) 항목 수, 대상이 없는 끊어진 링크(`dangling`)의 이름과 대상을 표시합니다.
+끊어진 링크는 관리 또는 비관리 건수에도 포함됩니다. 순환하거나 권한이 없어 따라갈 수 없는 링크도 끊어진 링크로 셉니다.
+점으로 시작하는 항목은 세지 않고, 이전 Harness 상태가 만든 링크는 비관리로 셉니다.
+`apply`가 진행 중이면 상태와 건수가 서로 다른 시점을 가리킬 수 있습니다.
+Harness는 비관리 항목을 보고만 하고 삭제하지 않습니다.
 
 Vault를 백업할 때는 복호화에 필요한 age 키도 안전한 별도 위치에 보관하세요.
 평문 Workspace와 age 키는 Git에 넣지 마세요.

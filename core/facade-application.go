@@ -40,9 +40,12 @@ func (Application) Graph(request GraphRequest, output io.Writer) error  { return
 func (Application) Connect(name string) error                           { return Connect(name) }
 func (Application) Disconnect(name string) error                        { return Disconnect(name) }
 func (Application) ReadProviders(name string) ([]ProviderStatus, error) { return ReadProviders(name) }
-func (Application) ProviderNames() ([]string, error)                    { return ProviderNames() }
-func (Application) UpdateSource(name, revision string) error            { return UpdateSource(name, revision) }
-func (Application) ReadSources() ([]SourceStatus, error)                { return ReadSources() }
+func (Application) ReadProviderInventory(name string) (ProviderInventoryReport, error) {
+	return ReadProviderInventory(name)
+}
+func (Application) ProviderNames() ([]string, error)         { return ProviderNames() }
+func (Application) UpdateSource(name, revision string) error { return UpdateSource(name, revision) }
+func (Application) ReadSources() ([]SourceStatus, error)     { return ReadSources() }
 func (Application) PruneSourceCache(plan bool) (SourceCachePruneResult, error) {
 	return PruneSourceCache(plan)
 }

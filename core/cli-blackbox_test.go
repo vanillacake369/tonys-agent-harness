@@ -330,3 +330,116 @@ func TestApplyProviderDiagnosticsAndSkip(t *testing.T) {
 		t.Fatalf("skip did not reject connected provider safely: %s", output)
 	}
 }
+
+func TestApplyAndProviderStatusReportIntegration(t *testing.T) {
+	integrationOnly(t)
+	binary := coreScenarioBinary(t)
+	c := fixtureConfig(t)
+	home := temp(t)
+	t.Setenv("HOME", home)
+	t.Setenv("HARNESS_REPO", c.repo)
+	t.Setenv("HARNESS_STATE", c.state)
+	t.Setenv("HARNESS_VAULT", c.archive)
+	t.Setenv("HARNESS_AGE_KEY", filepath.Join(home, "test-keys", "age.key"))
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command(binary, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	skill := func(id, body string) {
+		t.Helper()
+		put(t, filepath.Join(c.workspace, "skill", id, "SKILL.md"),
+			"---\nname: "+id+"\ndescription: Synthetic fixture.\n---\n\n"+body+"\n\n"+
+				"```json composition\n{\"requires\":[],\"hints\":[]}\n```\n")
+	}
+
+	// 스킬 두 개를 배포한 Vault에서 두 스킬을 모두 수정한다.
+	run("setup", "empty")
+	skill("alpha", "Fixture.")
+	skill("beta", "Fixture.")
+	run("apply", "--skip-provider", "claude", "--skip-provider", "codex", "--skip-provider", "kiro")
+	if !exists(c.workspace) {
+		run("edit", "--path")
+	}
+	skill("alpha", "Changed fixture.")
+	skill("beta", "Changed fixture.")
+	archive, err := readRegular(c.archive)
+	must(t, err)
+	live, err := livePath(c)
+	must(t, err)
+
+	// 플래그 없는 미리보기와 기존 --verbose 미리보기를 실행한다.
+	for _, flags := range [][]string{nil, {"--verbose"}} {
+		output := run(append([]string{"apply", "--dry-run"}, flags...)...)
+
+		// 두 ID를 동작과 함께 표시하고 Vault와 활성 Runtime을 그대로 둔다.
+		named := strings.Contains(output, "modified alpha\n") && strings.Contains(output, "modified beta\n")
+		if !strings.HasPrefix(output, "PLANNED ") || !named {
+			t.Fatalf("preview %v did not name both changes: %s", flags, output)
+		}
+	}
+	var preview struct {
+		SchemaVersion int            `json:"schema_version"`
+		Details       []changeDetail `json:"details"`
+	}
+	must(t, json.Unmarshal([]byte(run("apply", "--dry-run", "--format", "json")), &preview))
+	if preview.SchemaVersion != 1 || len(preview.Details) != 2 || preview.Details[0].ID != "alpha" {
+		t.Fatalf("JSON preview did not name both changes: %+v", preview)
+	}
+	archiveAfter, err := readRegular(c.archive)
+	must(t, err)
+	liveAfter, err := livePath(c)
+	must(t, err)
+	if string(archive) != string(archiveAfter) || live != liveAfter {
+		t.Fatal("preview changed the vault or the active runtime")
+	}
+
+	// 실제 apply도 배포한 ID를 기록으로 남긴다.
+	output := run("apply", "--skip-provider", "claude", "--skip-provider", "codex", "--skip-provider", "kiro")
+	deployed := strings.Contains(output, "modified alpha\n") && strings.Contains(output, "modified beta\n")
+	if !strings.HasPrefix(output, "APPLIED ") || !deployed {
+		t.Fatalf("apply did not name the deployed changes: %s", output)
+	}
+
+	// 연결한 Provider에 비관리 디렉터리와 끊어진 비관리 링크를 추가한다.
+	run("provider", "connect", "kiro")
+	link, err := providerLink(c, "kiro")
+	must(t, err)
+	put(t, filepath.Join(link, "external", "SKILL.md"), "keep")
+	gone := filepath.Join(home, "synthetic-removed-target")
+	must(t, os.Symlink(gone, filepath.Join(link, "orphan")))
+	before := providerTreeSnapshot(t, home)
+	generation, err := livePath(c)
+	must(t, err)
+
+	// 기본 상태와 상세 상태를 조회한다.
+	brief := run("provider", "status", "kiro")
+	verbose := run("provider", "status", "kiro", "--verbose")
+
+	// 기본 출력은 그대로이고 상세 출력은 세대, 건수, 끊어진 항목을 표시한다.
+	if brief != "provider=kiro status=CONNECTED\n" {
+		t.Fatalf("default provider status changed: %s", brief)
+	}
+	for _, want := range []string{
+		"runtime generation=" + filepath.Base(generation) + " capabilities=2\n",
+		"provider=kiro status=CONNECTED managed=2 unmanaged=2 dangling=1\n",
+		`dangling provider=kiro entry="orphan" target="` + gone + `"` + "\n",
+	} {
+		if !strings.Contains(verbose, want) {
+			t.Fatalf("missing %q in verbose provider status: %s", want, verbose)
+		}
+	}
+	var inventory ProviderInventoryReport
+	must(t, json.Unmarshal([]byte(run("provider", "status", "kiro", "--verbose", "--format", "json")), &inventory))
+	reported := inventory.SchemaVersion == 1 && len(inventory.Providers) == 1 &&
+		inventory.Providers[0].Links.Dangling == 1 && inventory.Runtime.Capabilities == 2
+	if !reported {
+		t.Fatalf("unexpected JSON inventory: %+v", inventory)
+	}
+	if !slices.Equal(before, providerTreeSnapshot(t, home)) {
+		t.Fatal("provider status changed the provider directory")
+	}
+}

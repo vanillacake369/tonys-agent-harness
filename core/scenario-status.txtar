@@ -16,6 +16,18 @@ stdout '"name":"codex","state":"DISABLED"'
 ! stderr .
 ! exists state
 
+# 상세 Provider 상태도 최초 설치 전에 아무 상태도 만들지 않는다.
+exec $HARNESS_BIN provider status --verbose
+stdout 'runtime generation=none capabilities=0'
+stdout 'provider=codex status=DISABLED managed=0 unmanaged=0 dangling=0'
+! stderr .
+! exists state
+! exists home/.codex
+exec $HARNESS_BIN provider status codex --verbose --format json
+stdout '"runtime":{"generation":"","capabilities":0}'
+stdout '"links":{"managed":0,"unmanaged":0,"dangling":0,"dangling_entries":\[\]}'
+! exists state
+
 # Cobra 입력 오류와 실행 오류를 구분한다.
 ! exec $HARNESS_BIN missing
 stderr '^BLOCKED: unknown command "missing" for "harness"'

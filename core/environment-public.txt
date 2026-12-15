@@ -36,6 +36,8 @@ core/graph-render.go
 core/graph-render_test.go
 core/metadata-validate.py
 core/provider-approval.go
+core/provider-inventory.go
+core/provider-inventory_test.go
 core/provider-link.go
 core/provider-link_test.go
 core/provider-native.go
