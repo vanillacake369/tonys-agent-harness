@@ -294,7 +294,7 @@ func status(c config) error {
 	return nil
 }
 
-// 설치 파일과 그래프를 직접 비교한다. 기본 출력은 민감한 ID를 숨기고 건수만 제공한다.
+// 설치 파일과 그래프를 직접 비교한다. 건수와 함께 변경된 ID와 동작을 정렬해 기록한다.
 type changeDetail struct {
 	ID     string `json:"id"`
 	Action string `json:"action"`

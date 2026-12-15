@@ -32,10 +32,14 @@ macOS와 Linux의 amd64·arm64용 패키지는 [GitHub Releases](https://github.
 유효한 스킬을 추가합니다.
 
 ```sh
-harness apply --dry-run --verbose
+harness apply --dry-run
 harness apply
 harness status
 ```
+
+미리보기와 적용 결과는 변경된 기능의 ID와 동작(`added`, `modified`, `removed`)을 한 줄씩 표시합니다.
+`apply`는 Workspace 전체를 배포하므로, 의도하지 않은 ID가 보이면 적용하기 전에 확인하세요.
+`--verbose`를 붙이면 Provider 경로 충돌의 상세가 추가됩니다.
 
 `setup`에서 연결을 승인한 도구는 해당 Runtime의 전체 스킬을 읽을 수 있습니다.
 연결 상태는 `harness provider status`에서 확인하고, 접근을 해제할 때는
@@ -59,7 +63,7 @@ harness apply
 검토한 커밋만 `harness source pin NAME FULL_SHA`로 고정합니다.
 컬렉션의 `select_by_phase`를 켜면 `phases`에 지정한 스킬만 가져옵니다.
 전체 컬렉션에서 명시 선택으로 바꿀 때는 선택 경로를 검토한 뒤 같은 커밋으로 다시 pin해
-선택한 트리의 해시를 기록하세요. `harness apply --dry-run --verbose`로 배포 변경을 확인합니다.
+선택한 트리의 해시를 기록하세요. `harness apply --dry-run`으로 배포 변경을 확인합니다.
 
 ### Provider 터미널 설정과 MCP
 

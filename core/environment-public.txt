@@ -25,6 +25,7 @@ core/dag-validate_test.sh
 core/deployment-apply.go
 core/deployment-plan.go
 core/deployment-report.go
+core/deployment-report_test.go
 core/environment-public.txt
 core/facade-application.go
 core/facade-application_test.go

@@ -13,6 +13,11 @@ func deploymentReport(d deployment, drift bool, changes changeSet) error {
 	return deploymentReportTo(d, drift, changes, os.Stdout)
 }
 
+/*
+변경된 기능 ID와 동작은 플래그 없이 항상 보고한다.
+apply는 Workspace 전체를 배포하므로 건수만으로는 다른 세션의 초안이 섞였는지 알 수 없다.
+--verbose는 Provider 충돌 경로 상세만 추가하며, 보고는 Vault와 Runtime을 변경하지 않는다.
+*/
 func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.Writer) error {
 	var outcome = "UP_TO_DATE"
 	switch {
@@ -43,21 +48,21 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 			fmt.Fprintf(output, "vault=%s runtime=%s provider_links=%s failed_stage=%q\n",
 				d.phases.Vault, d.phases.Runtime, d.phases.ProviderLinks, d.phases.Failed)
 		}
-	}
-	if d.verbose && !d.jsonOutput {
 		for _, item := range changes.Details {
 			fmt.Fprintf(output, "%s %s\n", item.Action, item.ID)
 		}
-	}
-
-	if !d.jsonOutput {
 		writeProviderReport(output, d)
 		return nil
+	}
+	// 변경이 없어도 details는 빈 배열로 출력해 소비자가 null을 따로 처리하지 않게 한다.
+	details := changes.Details
+	if details == nil {
+		details = []changeDetail{}
 	}
 	report := map[string]any{
 		"schema_version": 1, "plan": d.plan, "source_changed": d.changed, "runtime_changed": drift,
 		"added": changes.Added, "removed": changes.Removed, "modified": changes.Modified,
-		"details": reportDetails(d, changes), "providers_changed": d.providersChanged, "outcome": outcome,
+		"details": details, "providers_changed": d.providersChanged, "outcome": outcome,
 	}
 	if len(d.providerChecks) != 0 {
 		report["provider_checks"] = providerReportRows(d)
@@ -125,11 +130,4 @@ func providerReportRows(d deployment) []providerCheck {
 		checks[i].Details = nil
 	}
 	return checks
-}
-
-func reportDetails(d deployment, changes changeSet) []changeDetail {
-	if !d.verbose {
-		return nil
-	}
-	return changes.Details
 }
