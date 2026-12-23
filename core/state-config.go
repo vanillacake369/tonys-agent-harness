@@ -450,6 +450,8 @@ func providerNext(rows []ProviderStatus, defaultProvider string) string {
 			return "harness apply --dry-run --verbose"
 		case "MIGRATION_REQUIRED":
 			return "disconnect " + row.Name + " from the previous Harness state before connecting"
+		case "PATH_CHANGED":
+			return "harness provider connect " + row.Name + " or harness provider disconnect " + row.Name
 		case "DRIFTED", "BLOCKED":
 			return "harness apply"
 		case "CONNECTED":

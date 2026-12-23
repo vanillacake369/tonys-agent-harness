@@ -43,6 +43,8 @@ core/provider-link_test.go
 core/provider-native.go
 core/provider-native_test.go
 core/provider-ownership.go
+core/provider-path.go
+core/provider-path_test.go
 core/provider-plan.go
 core/provider-settings-write.go
 core/runtime-generation.go

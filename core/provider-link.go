@@ -19,6 +19,7 @@ const (
 	providerDisabled          providerStateValue = "DISABLED"
 	providerDrifted           providerStateValue = "DRIFTED"
 	providerMigrationRequired providerStateValue = "MIGRATION_REQUIRED"
+	providerPathChanged       providerStateValue = "PATH_CHANGED"
 )
 
 type providerOwnership uint8
@@ -201,6 +202,10 @@ func providerLegacyKind(c config, link string) (bool, bool) {
 	return legacy, os.IsNotExist(err)
 }
 func providerState(c config, name string) (providerStateValue, error) {
+	definition, err := providerDefinitionRead(c, name)
+	if err != nil {
+		return "", err
+	}
 	link, err := providerLink(c, name)
 	if err != nil {
 		return "", err
@@ -209,10 +214,20 @@ func providerState(c config, name string) (providerStateValue, error) {
 	if err != nil {
 		return "", err
 	}
+	move, err := providerMoveRead(c, definition)
+	// 이전 경로의 접근이 남았거나 확인할 수 없으면 해제나 연결 완료로 판정하지 않는다.
+	// 한 Provider의 기록 오류로 다른 Provider의 상태까지 숨기지 않도록 해당 행에만 표시한다.
 	legacy, missing := providerLegacyKind(c, link)
+	if err != nil || move.moved() && (approved || legacy || move.linked) {
+		return providerPathChanged, nil
+	}
 	if !approved && !legacy {
 		if missing {
 			return providerDisabled, nil
+		}
+		// 다른 경로에서 0.0.7로 해제한 뒤 카탈로그가 돌아오면 기록한 경로에 링크가 남을 수 있다.
+		if linked, err := providerLinked(c, link); move.recorded && (linked || err != nil) {
+			return providerPathChanged, nil
 		}
 		live, liveErr := livePath(c)
 		if liveErr != nil || live == "" {
@@ -344,7 +359,7 @@ func connect(c config, args []string) error {
 	if row.Result != "READY" {
 		return errors.New(row.diagnostic())
 	}
-	if err = atomicWrite(providerMarker(c, name), []byte("approved\n")); err != nil {
+	if err = providerApprove(c, definition); err != nil {
 		return err
 	}
 	if err = providerReconcile(c, []providerTarget{target}); err != nil {
@@ -459,7 +474,10 @@ func providerReconcileObserved(c config, targets []providerTarget) (providerLink
 		return progress, err
 	}
 	for i, target := range targets {
-		changed, err := providerApply(c, target.link, ids)
+		changed, err := false, providerPathAdopt(c, target)
+		if err == nil {
+			changed, err = providerApply(c, target.link, ids)
+		}
 		progress.Changed = progress.Changed || changed
 		if err != nil {
 			progress.Failed, progress.Pending = target.name, providerTargetNames(targets[i+1:])
@@ -481,8 +499,13 @@ func providerTargetNames(targets []providerTarget) []string {
 
 /*
 승인된 연결만 해제한다. 외부 파일과 디렉터리는 제거하지 않는다.
+승인 당시 경로와 현재 경로를 모두 정리한 뒤에만 승인과 경로 기록을 지운다.
 */
 func providerDisconnect(c config, name string) error {
+	definition, err := providerDefinitionRead(c, name)
+	if err != nil {
+		return err
+	}
 	link, err := providerLink(c, name)
 	if err != nil {
 		return err
@@ -491,14 +514,24 @@ func providerDisconnect(c config, name string) error {
 	if err != nil {
 		return err
 	}
-	if err = providerDetach(c, link, approved); err != nil {
+	move, err := providerMoveRead(c, definition)
+	if err != nil {
 		return err
 	}
-	err = os.Remove(providerMarker(c, name))
-	if os.IsNotExist(err) {
-		return nil
+	if err = move.release(c); err != nil {
+		return err
 	}
-	return err
+	// 경로 기록은 과거 승인의 근거다. 승인 파일만 지워졌어도 소유 링크를 해제할 수 있다.
+	if err = providerDetach(c, link, approved || move.recorded); err != nil {
+		return fmt.Errorf("skills path %s was not released: %s; existing approval is unchanged",
+			definition.SkillsPath, PublicError(err))
+	}
+	for _, path := range []string{providerMarker(c, name), providerPathFile(c, name)} {
+		if err = os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 func providerDetach(c config, link string, approved bool) error {
 	if providerLegacy(c, link) {

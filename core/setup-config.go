@@ -157,7 +157,11 @@ func recordSetupApprovals(c config, providers []SetupProvider, names []string) e
 		if provider.Approved || !slices.Contains(names, provider.Name) {
 			continue
 		}
-		if err := atomicWrite(providerMarker(c, provider.Name), []byte("approved\n")); err != nil {
+		definition, err := providerDefinitionRead(c, provider.Name)
+		if err == nil {
+			err = providerApprove(c, definition)
+		}
+		if err != nil {
 			return fmt.Errorf("provider %s approval failed; recorded %v; retry harness setup: %s",
 				provider.Name, recorded, PublicError(err))
 		}

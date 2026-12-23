@@ -182,11 +182,55 @@ func providerPreflight(c config, root string, options providerPlanOptions) (prov
 	var problems []error
 	for _, d := range definitions {
 		target := providerTarget{d.Name, filepath.Join(home, d.SkillsPath), d.SkillsPath}
+		moved, err := plan.checkMoved(c, d, options)
+		if err != nil {
+			problems = append(problems, err)
+		}
+		if moved || err != nil {
+			continue
+		}
 		if err := plan.check(c, target, ids, options); err != nil {
 			problems = append(problems, err)
 		}
 	}
 	return plan, errors.Join(problems...)
+}
+
+/*
+승인 당시와 다른 경로에는 자동으로 연결하지 않는다.
+일시 제외해도 이전 링크는 공유 Runtime을 따라가므로 승인 여부와 관계없이 링크가 남아 있으면 차단한다.
+미승인 Provider의 기록을 읽지 못한 것만으로 다른 Provider의 배포를 막지 않는다. status에는 계속 표시한다.
+*/
+func (plan *providerPlan) checkMoved(c config, d providerDefinition, opts providerPlanOptions) (bool, error) {
+	approved, err := providerApproved(c, d.Name)
+	if err != nil {
+		return false, fmt.Errorf("provider %s: %s", d.Name, PublicError(err))
+	}
+	link, err := providerLink(c, d.Name)
+	if err != nil {
+		return false, fmt.Errorf("provider %s: %s", d.Name, PublicError(err))
+	}
+	// 구형 디렉터리 링크도 이후 검사에서 승인으로 다루므로 기록 오류를 저장 전에 막아야 한다.
+	approved = approved || providerLegacy(c, link)
+	skipped := slices.Contains(opts.skip, d.Name)
+	move, err := providerMoveRead(c, d)
+	if err != nil && !approved && !skipped {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("provider %s: %s", d.Name, PublicError(err))
+	}
+	approved = approved || move.legacy
+	blocked := approved
+	if skipped {
+		blocked = move.linked
+	}
+	if !move.moved() || !blocked {
+		return false, nil
+	}
+	row := providerCheck{Name: d.Name, Approved: approved, Result: "CONFLICT", Reason: move.reason(d)}
+	plan.checks = append(plan.checks, row)
+	return true, errors.New(row.diagnostic())
 }
 
 func (plan *providerPlan) check(c config, target providerTarget, ids []string, opts providerPlanOptions) error {
