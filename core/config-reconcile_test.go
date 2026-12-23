@@ -394,3 +394,39 @@ func TestTwoWorkspacesShareVaultLockIntegration(t *testing.T) {
 		}
 	})
 }
+
+func TestStageCleanupStaysInsideLockedState(t *testing.T) {
+	base := temp(t)
+	for _, name := range []string{"state[1]", "state["} {
+		t.Run(name, func(t *testing.T) {
+			c := config{state: filepath.Join(base, name)}
+			neighbor := filepath.Join(base, "state1/stage-123/file")
+			put(t, neighbor, "keep")
+			removed := []string{"stage-123", "stage-reviewed-source-456"}
+			for _, entry := range removed {
+				put(t, filepath.Join(c.state, entry, "plain"), "temporary")
+			}
+			kept := []string{"stage-fixture/file", "stage-12a/file", "stage-789", "mystage-1/file"}
+			for _, entry := range kept {
+				put(t, filepath.Join(c.state, entry), "keep")
+			}
+			must(t, os.Symlink(filepath.Dir(neighbor), filepath.Join(c.state, "stage-999")))
+
+			must(t, stageCleanup(c))
+
+			for _, entry := range removed {
+				if exists(filepath.Join(c.state, entry)) {
+					t.Errorf("temporary plaintext remained: %s", entry)
+				}
+			}
+			for _, entry := range append(kept, "stage-999") {
+				if !exists(filepath.Join(c.state, entry)) {
+					t.Errorf("unrelated entry removed: %s", entry)
+				}
+			}
+			if !exists(neighbor) {
+				t.Error("another state directory was changed")
+			}
+		})
+	}
+}

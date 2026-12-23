@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -140,13 +141,23 @@ func stageCreate(c config) (string, error) {
 	return os.MkdirTemp(c.state, "stage-")
 }
 
+// os.MkdirTemp가 만든 이름만 임시 작업으로 인정한다.
+var stageNamePattern = regexp.MustCompile(`^stage-([a-z]+-)*[0-9]+$`)
+
+/*
+잠금을 잡은 상태 디렉터리의 직접 자식만 검사한다.
+상태 경로를 패턴으로 해석하지 않으며 링크, 일반 파일, 비슷한 이름은 보존한다.
+*/
 func stageCleanup(c config) error {
-	entries, err := filepath.Glob(filepath.Join(c.state, "stage-*"))
+	entries, err := os.ReadDir(c.state)
 	if err != nil {
 		return err
 	}
-	for _, p := range entries {
-		if err = os.RemoveAll(p); err != nil {
+	for _, entry := range entries {
+		if !entry.IsDir() || !stageNamePattern.MatchString(entry.Name()) {
+			continue
+		}
+		if err = os.RemoveAll(filepath.Join(c.state, entry.Name())); err != nil {
 			return err
 		}
 	}
