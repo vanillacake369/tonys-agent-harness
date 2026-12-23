@@ -130,5 +130,5 @@ func commitDeployment(c config, d deployment) (written bool, resultErr error) {
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	err = seal(c, d.plain, d.archiveBase)
-	return err == nil || errors.Is(err, errAtomicWriteDurability), err
+	return vaultReplaced(err), err
 }

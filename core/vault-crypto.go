@@ -396,10 +396,8 @@ func seal(c config, plain []byte, baseline string) error {
 	if !bytes.Equal(plain, restored) {
 		return errors.New("round-trip mismatch")
 	}
-	if err = verifyArchiveFingerprint(c, baseline); err != nil {
-		return err
-	}
-	return atomicWrite(c.archive, cipher)
+	return vaultReplace(c, vaultReplacement{kind: vaultKindSave, baseline: baseline, cipher: cipher,
+		currentReadable: true})
 }
 
 func digest(root string) (string, error) {

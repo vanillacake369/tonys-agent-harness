@@ -70,6 +70,8 @@ core/tool-contract-validate_test.sh
 core/validation-assets.go
 core/vault-crypto.go
 core/vault-crypto_test.go
+core/vault-history.go
+core/vault-history_test.go
 core/workspace-edit.go
 core/workspace-edit_test.go
 flake.lock

@@ -44,29 +44,44 @@ func verifyArchiveFingerprint(c config, fingerprint string) error {
 	return nil
 }
 
-func checkWorkspaceBase(c config) (string, error) {
+/*
+첫 줄은 편집본을 연 Vault, 둘째 줄은 이 편집본에서 만들어 교체하려던 암호문의 지문이다.
+같은 파일에 두면 편집본을 열거나 닫을 때 이전 저장의 후보도 함께 사라진다.
+*/
+func workspaceBaseRead(c config) (baseline, candidate string, err error) {
 	data, err := readRegular(workspaceBasePath(c))
-	baseline := "absent"
+	if err != nil {
+		return "", "", err
+	}
+	baseline, candidate, _ = strings.Cut(strings.TrimSpace(string(data)), "\n")
+	return baseline, candidate, nil
+}
+
+func writeWorkspaceCandidate(c config, baseline, candidate string) error {
+	return writeWorkspaceBase(c, baseline+"\n"+candidate)
+}
+
+func checkWorkspaceBase(c config) (string, error) {
+	baseline, _, err := workspaceBaseRead(c)
 	if os.IsNotExist(err) {
 		if exists(c.archive) {
 			return "", errors.New("workspace baseline missing; preserve workspace and reconcile it before applying")
 		}
+		baseline = vaultAbsent
 		// 확인 당시 Vault가 없었다는 사실을 기록해 새 Vault를 기준으로 채택하지 않는다.
 		if err = writeWorkspaceBase(c, baseline); err != nil {
 			return "", err
 		}
 	} else if err != nil {
 		return "", err
-	} else {
-		baseline = strings.TrimSpace(string(data))
 	}
 	return baseline, verifyArchiveFingerprint(c, baseline)
 }
 
 type config struct {
-	repo, state, workspace, runtime, archive, key, validatorDir string
-	imports                                                     map[string]provenance
-	native                                                      map[string]NativeAdapter
+	repo, state, data, workspace, runtime, archive, key, validatorDir string
+	imports                                                           map[string]provenance
+	native                                                            map[string]NativeAdapter
 }
 
 // 체크아웃과 평문 저장 경계를 분리하고 사용자 전용 디렉터리를 확보한다.
@@ -136,7 +151,8 @@ func loadConfig() (config, error) {
 	if v := os.Getenv("HARNESS_VAULT"); v != "" {
 		c.archive = v
 	}
-	c.state = filepath.Join(home, ".local/share/tonys-agent-harness", hashBytes([]byte(repo + "\n" + c.archive))[:16])
+	c.data = filepath.Join(home, ".local/share/tonys-agent-harness")
+	c.state = filepath.Join(c.data, hashBytes([]byte(repo + "\n" + c.archive))[:16])
 	if v := os.Getenv("HARNESS_STATE"); v != "" {
 		c.state = v
 	}
@@ -384,7 +400,27 @@ func readStatus(c config) (StatusReport, error) {
 		return r, err
 	}
 	r.Next = statusNext(r, exists(c.runtime), defaultProvider)
+	if next := vaultNext(c, r); next != "" {
+		r.Next = next
+	}
 	return r, nil
+}
+
+// 이력을 읽지 못해도 상태 조회는 계속하고 원인을 보여 주는 명령을 안내한다.
+func vaultNext(c config, r StatusReport) string {
+	unfinished, err := vaultUnfinished(c)
+	switch {
+	case err != nil || unfinished == vaultUndecided:
+		return "harness vault history"
+	case unfinished == vaultResumable:
+		return "harness apply"
+	case r.ArchiveExists || r.WorkspaceExists:
+		return ""
+	}
+	if history, err := vaultHistoryRead(c); err == nil && len(history.records) != 0 {
+		return "harness vault history"
+	}
+	return ""
 }
 
 /*

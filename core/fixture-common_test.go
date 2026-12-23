@@ -34,6 +34,7 @@ func fixtureConfig(t testing.TB) config {
 	c.workspace = filepath.Join(c.state, "capability")
 	c.runtime = filepath.Join(c.state, "runtime")
 	c.archive = filepath.Join(c.repo, "capability.enc")
+	c.data = filepath.Join(root, "data")
 	must(t, os.MkdirAll(c.repo, 0700))
 	must(t, privateDir(c.state))
 	put(t, filepath.Join(c.repo, "source/registry-sources.json"), `{}`)

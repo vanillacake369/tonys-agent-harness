@@ -207,6 +207,9 @@ func reconcileWithOptions(
 	if err := keyValidate(c); err != nil {
 		return err
 	}
+	if err := vaultPrepare(c, cmd == "plan"); err != nil {
+		return err
+	}
 	if cmd == "unlock" && exists(c.workspace) {
 		if _, err := checkWorkspaceBase(c); err != nil {
 			return err
@@ -301,6 +304,23 @@ func reconcileWithOptions(
 	})
 }
 
+// 미리보기는 중단된 저장을 마무리하지 않는다. 실제 apply가 이력 때문에 막힐 상태면 같은 이유로 중단한다.
+func vaultPrepare(c config, plan bool) error {
+	if !plan {
+		return vaultRecover(c)
+	}
+	unfinished, err := vaultUnfinished(c)
+	switch {
+	case err != nil:
+		return err
+	case unfinished == vaultUndecided:
+		return errVaultUndecided
+	case unfinished == vaultResumable && exists(c.workspace):
+		return errors.New("an interrupted Vault save must be finished; run harness apply")
+	}
+	return nil
+}
+
 // Source를 임시 후보에 투영한 뒤 최종 그래프와 모든 계약을 한 번 검증한다.
 func deploymentNodes(c config, root string) (map[string]node, error) {
 	c.imports = make(map[string]provenance)
@@ -320,6 +340,9 @@ func lockCommit(c config, stage string, before, after []byte) (written bool, res
 		return written, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
+	if err = vaultSettle(c, false); err != nil {
+		return written, err
+	}
 	baseline, err := checkWorkspaceBase(c)
 	if err != nil {
 		return written, err
@@ -337,7 +360,7 @@ func lockCommit(c config, stage string, before, after []byte) (written bool, res
 	}
 	if changed {
 		err = seal(c, after, baseline)
-		written = err == nil || errors.Is(err, errAtomicWriteDurability)
+		written = vaultReplaced(err)
 	} else {
 		err = verifyArchiveFingerprint(c, baseline)
 	}
@@ -351,10 +374,23 @@ func lockCommit(c config, stage string, before, after []byte) (written bool, res
 	if !bytes.Equal(before, current) {
 		return written, errors.New("workspace changed during commit; original retained")
 	}
-	if err = os.RemoveAll(c.workspace); err != nil {
-		return written, err
+	return written, workspaceClose(c)
+}
+
+/*
+일부만 삭제된 편집본이 다음 저장의 입력이 되지 않도록 이름을 먼저 바꾼다.
+이후 중단되면 다음 작업의 임시 디렉터리 정리가 남은 평문을 지운다.
+*/
+func workspaceClose(c config) (resultErr error) {
+	closed, err := os.MkdirTemp(c.state, "stage-closed-")
+	if err != nil {
+		return err
 	}
-	return written, os.Remove(workspaceBasePath(c))
+	defer cleanupPath(&resultErr, closed)
+	if err = os.Rename(c.workspace, filepath.Join(closed, "capability")); err != nil {
+		return err
+	}
+	return os.Remove(workspaceBasePath(c))
 }
 
 func archiveChanged(c config, path string, after []byte) (bool, error) {
