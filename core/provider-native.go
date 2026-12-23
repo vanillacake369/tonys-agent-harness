@@ -175,6 +175,7 @@ func planNativeSettings(c config, skip []string, deferMCPConflicts bool, claudeP
 	paths := make(map[string]bool)
 	for _, binding := range bindings {
 		plan, err := planNativeTarget(c, binding, approvals, skip, deferMCPConflicts)
+		plan.targets = bindings
 		path := plan.approval.Path
 		if path != "" && paths[path] {
 			err = errors.Join(err, errors.New("overlapping provider settings targets"))

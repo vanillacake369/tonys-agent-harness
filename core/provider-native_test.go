@@ -505,3 +505,49 @@ func TestNativePlanRejectsOverlappingDefaultPaths(t *testing.T) {
 		t.Fatalf("overlapping settings paths did not fail preflight: %v", err)
 	}
 }
+
+func TestLegacyClaudeRecordDoesNotBlockOtherProviders(t *testing.T) {
+	c := fixtureConfig(t)
+	c.native = make(map[string]NativeAdapter)
+	var claude NativeTarget
+	for _, name := range []string{"claude", "codex", "kiro"} {
+		target := nativeFixtureTarget(t, temp(t), "settings.json")
+		if name == "claude" {
+			target.LegacyApproval = func([]byte, string) (string, error) { return "", nil }
+			claude = target
+		}
+		c.native[name] = nativeFixtureAdapter{name, []NativeTarget{target}}
+	}
+	record := func(profile string) {
+		t.Helper()
+		old, err := json.Marshal(map[string]string{"profile": profile})
+		must(t, err)
+		put(t, filepath.Join(c.state, "claude-settings.json"), string(old))
+	}
+	record(filepath.Dir(claude.Path))
+	plans, err := planNativeSettings(c, nil, false, "")
+	must(t, err)
+
+	// 계획 뒤 승인 기록이 실제로 바뀌면 어떤 대상도 쓰지 않는다.
+	record(temp(t))
+	if err = applyNativeSettings(c, plans); err == nil {
+		t.Fatal("changed approval record was accepted")
+	}
+	for _, plan := range plans {
+		if exists(plan.approval.Path) {
+			t.Fatalf("changed approval record allowed a write: %s", plan.result.Name)
+		}
+	}
+
+	record(filepath.Dir(claude.Path))
+	for _, want := range []string{"APPLIED", "UP_TO_DATE"} {
+		plans, err = planNativeSettings(c, nil, false, "")
+		must(t, err)
+		must(t, applyNativeSettings(c, plans))
+		for _, plan := range plans {
+			if plan.result.Result != want {
+				t.Fatalf("%s = %s, want %s", plan.result.Name, plan.result.Result, want)
+			}
+		}
+	}
+}

@@ -18,6 +18,7 @@ type nativePlan struct {
 	binding        nativeBinding
 	approval       nativeApproval
 	approvals      []nativeApproval
+	targets        []nativeBinding
 	result         providerSettingsResult
 	desired        map[string]json.RawMessage
 	directory      os.FileInfo
@@ -259,7 +260,8 @@ func (p nativePlan) verify(c config, directory os.FileInfo, marker string, expec
 	if !sameNativeDirectory(root, directory) {
 		return errors.New("provider settings directory changed; retry harness apply")
 	}
-	approvals, err := readNativeApprovals(c, []nativeBinding{p.binding})
+	// 구형 기록은 대상 목록에 따라 해석되므로 계획에 사용한 전체 목록으로 다시 읽는다.
+	approvals, err := readNativeApprovals(c, p.targets)
 	if err != nil || !slices.Equal(p.approvals, approvals) {
 		return errors.Join(err, errors.New("provider settings target selection changed; retry harness apply"))
 	}
