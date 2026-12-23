@@ -365,6 +365,10 @@ func relationsValidate(nodes map[string]node) error {
 			return err
 		}
 	}
+	return cyclesValidate(nodes)
+}
+
+func cyclesValidate(nodes map[string]node) error {
 	marks := map[string]int{}
 	var visit func(string) error
 	visit = func(id string) error {

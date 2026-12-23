@@ -347,15 +347,19 @@ func inventory(path string) (map[string]string, error) {
 }
 
 func runtimeDiff(actual, desired string) (changeSet, error) {
-	var changes changeSet
 	a, err := inventory(actual)
 	if err != nil {
-		return changes, err
+		return changeSet{}, err
 	}
 	d, err := inventory(desired)
 	if err != nil {
-		return changes, err
+		return changeSet{}, err
 	}
+	return inventoryDiff(a, d), nil
+}
+
+func inventoryDiff(a, d map[string]string) changeSet {
+	var changes changeSet
 	for id, v := range d {
 		old, ok := a[id]
 		if !ok {
@@ -375,5 +379,5 @@ func runtimeDiff(actual, desired string) (changeSet, error) {
 		}
 	}
 	sort.Slice(changes.Details, func(i, j int) bool { return changes.Details[i].ID < changes.Details[j].ID })
-	return changes, nil
+	return changes
 }

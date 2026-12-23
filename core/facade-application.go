@@ -50,6 +50,12 @@ func (Application) PruneSourceCache(plan bool) (SourceCachePruneResult, error) {
 	return PruneSourceCache(plan)
 }
 
+func (Application) ReadVaultHistory() (VaultHistoryReport, error) { return ReadVaultHistory() }
+func (Application) RestoreVault(id string, plan bool) (VaultRestoreReport, error) {
+	return RestoreVault(id, plan)
+}
+func (Application) RelocateVaultHistory(oldPath string) error { return RelocateVaultHistory(oldPath) }
+
 func (Application) SetupRepository() error { return SetupRepository() }
 
 func (a Application) EditWorkspace(target string, apply bool) error {

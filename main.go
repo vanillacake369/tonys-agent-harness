@@ -15,6 +15,7 @@ func main() {
 	application := core.NewApplication(provider.NativeAdapters()...)
 	commands := []*cobra.Command{
 		cli.SourceCommand(application), cli.ProviderCommand(application), cli.SkillCommand(application),
+		cli.VaultCommand(application),
 	}
 	commands = append(commands, cli.LifecycleCommands(application)...)
 	code, err := cli.Run(application, commands, os.Args[1:])

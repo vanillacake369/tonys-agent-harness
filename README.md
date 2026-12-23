@@ -56,10 +56,35 @@ Vault를 백업할 때는 복호화에 필요한 age 키도 안전한 별도 위
 
 ### Vault 이력과 외부 Source 버전 확인
 
-현재 Harness는 `capability.enc`를 교체할 때 이전 버전을 자동으로 보관하지 않습니다.
-체크아웃의 Git 이력에도 암호문과 개인 Source 등록 파일이 포함되지 않습니다.
-되돌릴 필요가 있다면 변경 전에 기존 암호문과 사용 중인 Source 등록 파일을 안전한 별도 위치에 백업하세요.
-등록 파일은 `.harness-sources.json` 또는 구 경로인 `source/registry-sources.json`입니다.
+`harness apply`가 Vault를 바꾸면 이전 암호문과 새 암호문을 체크아웃 밖의 로컬 이력에 보관합니다.
+
+```bash
+harness vault history
+harness vault restore ID --dry-run
+harness vault restore ID
+harness apply --dry-run
+```
+
+복원은 Vault 파일만 되돌립니다. 배포된 Runtime과 외부 Source의 고정 커밋은 바뀌지 않으므로,
+`deployment_ready`와 미리보기를 확인한 뒤 `harness apply`로 배포하세요.
+편집 공간이 열려 있으면 복원할 수 없습니다. Vault 파일을 옮겼다면 `harness vault relocate OLD_PATH`로 이력을 연결합니다.
+
+이력은 `~/.local/share/tonys-agent-harness/vault-history`에 암호화된 상태로만 저장하며 자동으로 삭제하지 않습니다.
+저장 당시의 age 키로만 복원할 수 있으므로 키를 바꿀 때는 이전 키도 보관하세요.
+이력은 같은 기기에만 있으니 분실에 대비한 백업은 따로 필요합니다.
+
+- `HARNESS_STATE`가 `~/.local/share/tonys-agent-harness`이거나 그 상위 디렉터리이면 이력을 둘 수 없어
+  `edit`와 `apply`가 중단됩니다. 상태 디렉터리를 다른 곳으로 지정하세요.
+  `~/.local/share/tonys-agent-harness`의 경로에 심볼릭 링크가 있어도 중단됩니다.
+- 이력 기록이 손상되면 오류에 표시된 디렉터리를 다른 곳으로 옮겨 보존한 뒤 다시 실행하세요.
+  다음 저장부터 현재 Vault를 첫 버전으로 새 이력을 시작합니다.
+  현재 Vault도 없거나 손상됐다면 옮긴 디렉터리의 `objects`에서 암호문을 꺼내 Vault 경로에 둔 뒤 다시 실행하세요.
+- 다른 상태 디렉터리에서 열어 둔 편집본은 복원 후 바로 저장할 수 없습니다. 복원한 Vault와 내용을 맞춘 뒤 저장하세요.
+- `UNVERIFIED`는 교체할 때 현재 키로 읽지 못한 파일이며 `vault restore`로 복원할 수 없습니다.
+  암호문은 이력의 `objects`에 남으므로, 해당 키가 있으면 파일을 직접 꺼내 복구할 수 있습니다.
+
+외부 Source 등록 파일의 변경 이력은 아직 보관하지 않습니다.
+`.harness-sources.json` 또는 구 경로인 `source/registry-sources.json`은 변경 전에 별도로 백업하세요.
 
 `harness source status`는 로컬에 고정한 커밋을 표시합니다.
 `harness source check NAME`은 해당 저장소의 원격 HEAD를 조회합니다.

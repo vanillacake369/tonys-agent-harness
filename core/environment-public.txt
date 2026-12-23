@@ -10,6 +10,7 @@ cli/command-root_test.go
 cli/command-setup.go
 cli/command-source.go
 cli/command-source_test.go
+cli/command-vault.go
 cli/output-status.go
 cli/version-build.go
 cli/version.txt
@@ -72,6 +73,8 @@ core/vault-crypto.go
 core/vault-crypto_test.go
 core/vault-history.go
 core/vault-history_test.go
+core/vault-restore.go
+core/vault-restore_test.go
 core/workspace-edit.go
 core/workspace-edit_test.go
 flake.lock
