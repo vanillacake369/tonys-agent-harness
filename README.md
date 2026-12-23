@@ -54,6 +54,21 @@ Harness는 비관리 항목을 보고만 하고 삭제하지 않습니다.
 Vault를 백업할 때는 복호화에 필요한 age 키도 안전한 별도 위치에 보관하세요.
 평문 Workspace와 age 키는 Git에 넣지 마세요.
 
+### Vault 이력과 외부 Source 버전 확인
+
+현재 Harness는 `capability.enc`를 교체할 때 이전 버전을 자동으로 보관하지 않습니다.
+체크아웃의 Git 이력에도 암호문과 개인 Source 등록 파일이 포함되지 않습니다.
+되돌릴 필요가 있다면 변경 전에 기존 암호문과 사용 중인 Source 등록 파일을 안전한 별도 위치에 백업하세요.
+등록 파일은 `.harness-sources.json` 또는 구 경로인 `source/registry-sources.json`입니다.
+
+`harness source status`는 로컬에 고정한 커밋을 표시합니다.
+`harness source check NAME`은 해당 저장소의 원격 HEAD를 조회합니다.
+두 SHA가 다르면 가져올 경로의 차이를 먼저 검토하세요.
+검토한 커밋은 `harness source pin NAME FULL_SHA`로 고정합니다.
+이 명령은 등록 파일을 즉시 변경하며, 다음 `apply`에서 고정된 커밋을 배포합니다.
+자세한 내용은 [현재 동작과 알려진 문제](specs/harness-lifecycle/requirements.md)와
+[이력 관리 및 갱신 설계안](specs/harness-lifecycle/design.md)을 참고하세요.
+
 ## 설정 바꾸기
 
 스킬 하나를 편집할 때는 `harness edit skill/ID`, 여러 파일을 편집할 때는
@@ -65,8 +80,6 @@ harness apply
 ```
 
 `harness graph`에서 배포된 설정의 관계를 확인할 수 있습니다.
-외부 Source는 `harness source check NAME`으로 후보를 보고,
-검토한 커밋만 `harness source pin NAME FULL_SHA`로 고정합니다.
 컬렉션의 `select_by_phase`를 켜면 `phases`에 지정한 스킬만 가져옵니다.
 전체 컬렉션에서 명시 선택으로 바꿀 때는 선택 경로를 검토한 뒤 같은 커밋으로 다시 pin해
 선택한 트리의 해시를 기록하세요. `harness apply --dry-run`으로 배포 변경을 확인합니다.
