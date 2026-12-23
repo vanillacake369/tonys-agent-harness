@@ -43,6 +43,9 @@ func editorIDs(root string) ([]string, error) {
 	var ids []string
 	for _, kind := range []string{"agent", "dag", "skill", "tool"} {
 		entries, err := os.ReadDir(filepath.Join(root, kind))
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

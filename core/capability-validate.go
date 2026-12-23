@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -235,6 +236,9 @@ func nodeJobs(root string) ([]nodeJob, error) {
 
 func kindJobs(root, kind string, seen map[string]bool) ([]nodeJob, error) {
 	entries, err := os.ReadDir(filepath.Join(root, kind))
+	if os.IsNotExist(err) {
+		return nil, fmt.Errorf("missing %s directory in the Vault contract", kind)
+	}
 	if err != nil {
 		return nil, err
 	}

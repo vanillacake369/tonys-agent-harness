@@ -2,6 +2,7 @@ package core
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -25,5 +26,18 @@ func TestEditorFallback(t *testing.T) {
 	must(t, err)
 	if path == "" {
 		t.Fatal("no fallback")
+	}
+}
+
+func TestEditorSkipsMissingKindWhileValidationRejectsIt(t *testing.T) {
+	root := temp(t)
+	put(t, filepath.Join(root, "skill/example/SKILL.md"), "synthetic")
+	ids, err := editorIDs(root)
+	must(t, err)
+	if len(ids) != 1 || ids[0] != "skill/example" {
+		t.Fatalf("ids = %v", ids)
+	}
+	if _, err = nodeJobs(root); err == nil || !strings.Contains(err.Error(), "missing agent directory") {
+		t.Fatalf("missing kind was not explained: %v", err)
 	}
 }

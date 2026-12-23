@@ -537,3 +537,59 @@ func siblingReference(t *testing.T, caller string) string {
 	}
 	return filepath.Join(filepath.Dir(caller), reference)
 }
+
+/*
+외부 스킬을 참조하는 원본도 네트워크와 Source 없이 열어 고칠 수 있어야 한다.
+배포와 저장은 전체 그래프를 계속 요구한다.
+*/
+func TestExternalReferenceCanBeReopenedAndRepaired(t *testing.T) {
+	integrationOnly(t)
+	for _, name := range []string{"sops", "age-keygen"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skip("missing " + name)
+		}
+	}
+	f := newSourceSelectionFixture(t)
+	c := f.c
+	t.Setenv("HOME", temp(t))
+	must(t, os.Remove(c.key))
+	c.key = filepath.Join(filepath.Dir(c.repo), "keys", "age.key")
+	must(t, keyGenerate(c))
+	registry, err := json.Marshal(map[string]source{"fixture": f.source(f.base, true)})
+	must(t, err)
+	put(t, filepath.Join(c.repo, "source/registry-sources.json"), string(registry))
+	must(t, emptyTree(c.workspace))
+	agent := filepath.Join(c.workspace, "agent/reviewer.md")
+	write := func(reference string) {
+		t.Helper()
+		put(t, agent, "# Fixture\n\n```json composition\n{\"requires\":[\""+reference+"\"],\"hints\":[]}\n```\n")
+	}
+	write("skl-pre-alpha-fixture")
+	must(t, writeWorkspaceBase(c, "absent"))
+	must(t, reconcile(c, "sync"))
+	active := readActiveState(t, c)
+
+	fetched := len(f.calls(t, "fetch"))
+	must(t, reconcile(c, "unlock"))
+	if got := len(f.calls(t, "fetch")); got != fetched {
+		t.Fatalf("opening the workspace fetched a source: %d -> %d", fetched, got)
+	}
+	for _, invalid := range []string{"skl-pre-missing-fixture", "reviewer"} {
+		write(invalid)
+		for _, command := range []string{"sync", "lock"} {
+			if reconcile(c, command) == nil {
+				t.Fatalf("%s accepted reference %s", command, invalid)
+			}
+		}
+		if !exists(agent) || !readActiveState(t, c).equal(active) {
+			t.Fatal("rejected candidate changed the workspace or active state")
+		}
+	}
+	write("skl-post-beta-fixture")
+	must(t, reconcile(c, "sync"))
+	must(t, reconcile(c, "unlock"))
+	must(t, reconcile(c, "lock"))
+	if exists(c.workspace) {
+		t.Fatal("valid external reference could not be saved")
+	}
+}

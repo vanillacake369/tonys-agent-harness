@@ -246,12 +246,8 @@ func reconcileWithOptions(
 	if err != nil {
 		return err
 	}
-	var validatesFullTree = cmd == "unlock" || cmd == "lock"
-	if validatesFullTree {
-		if _, err = validate(c, root); err != nil {
-			return err
-		}
-	} else if err = validateStructure(root); err != nil {
+	// 관계와 계약 오류는 편집본에서 고칠 수 있어야 하므로 열 때는 안전한 구조만 확인한다.
+	if err = validateStructure(root); err != nil {
 		return err
 	}
 	if cmd != "unlock" {
@@ -279,6 +275,10 @@ func reconcileWithOptions(
 		return err
 	}
 	if cmd == "lock" {
+		// 외부 스킬을 합치기 전의 원본만 저장하되 배포와 같은 전체 그래프로 검증한다.
+		if _, err = deploymentNodes(c, root); err != nil {
+			return err
+		}
 		_, err = lockCommit(c, stage, before, after)
 		return err
 	}
