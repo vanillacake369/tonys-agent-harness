@@ -9,3 +9,5 @@ import (
 var versionFile string
 
 var buildVersion = strings.TrimSpace(versionFile)
+
+func Version() string { return buildVersion }

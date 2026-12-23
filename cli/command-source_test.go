@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 	"tonys-agent-harness/core"
 )
@@ -16,5 +17,16 @@ func TestSourceCachePruneRoute(t *testing.T) {
 	}
 	if found.Flag("dry-run") == nil {
 		t.Fatal("source cache prune has no dry-run flag")
+	}
+}
+
+func TestSourceCheckRequiresExplicitScope(t *testing.T) {
+	for _, args := range [][]string{{"check"}, {"check", ""}, {"check", "fixture", "--all"}, {"check", "", "--all"}} {
+		cmd := SourceCommand(core.NewApplication())
+		cmd.SetArgs(args)
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "NAME or --all") {
+			t.Fatalf("%q = %v", args, err)
+		}
 	}
 }

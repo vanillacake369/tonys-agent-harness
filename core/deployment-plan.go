@@ -5,6 +5,7 @@ import "path/filepath"
 type deployment struct {
 	stage, root, archiveBase                    string
 	nodes                                       map[string]node
+	sources                                     map[string]source
 	plain, before                               []byte
 	changed, plan, editing, jsonOutput, verbose bool
 	providersChanged, settingsBlocked           bool

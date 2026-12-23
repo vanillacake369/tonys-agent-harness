@@ -249,6 +249,10 @@ func reconcileWithOptions(
 	if err != nil {
 		return err
 	}
+	// 지문을 읽은 뒤 다른 상태가 저장했다면 배포 기록의 암호문과 내용이 서로 다른 Vault를 가리키게 된다.
+	if !editing && verifyArchiveFingerprint(c, archiveBase) != nil {
+		return errors.New("vault changed while it was being read; retry")
+	}
 	// 관계와 계약 오류는 편집본에서 고칠 수 있어야 하므로 열 때는 안전한 구조만 확인한다.
 	if err = validateStructure(root); err != nil {
 		return err
@@ -279,7 +283,7 @@ func reconcileWithOptions(
 	}
 	if cmd == "lock" {
 		// 외부 스킬을 합치기 전의 원본만 저장하되 배포와 같은 전체 그래프로 검증한다.
-		if _, err = deploymentNodes(c, root); err != nil {
+		if _, _, err = deploymentNodes(c, root); err != nil {
 			return err
 		}
 		_, err = lockCommit(c, stage, before, after)
@@ -292,12 +296,12 @@ func reconcileWithOptions(
 			return err
 		}
 	}
-	nodes, err := deploymentNodes(c, root)
+	nodes, sources, err := deploymentNodes(c, root)
 	if err != nil {
 		return err
 	}
 	return deploy(c, deployment{
-		stage: stage, root: root, nodes: nodes, plain: after, before: before,
+		stage: stage, root: root, nodes: nodes, sources: sources, plain: after, before: before,
 		changed: changed, plan: cmd == "plan", editing: editing, jsonOutput: req.JSON, verbose: req.Verbose,
 		archiveBase: archiveBase, skipProviders: req.SkipProviders, deferMCPConflicts: deferMCPConflicts,
 		claudeProject: req.ClaudeProject,
@@ -322,59 +326,70 @@ func vaultPrepare(c config, plan bool) error {
 }
 
 // Source를 임시 후보에 투영한 뒤 최종 그래프와 모든 계약을 한 번 검증한다.
-func deploymentNodes(c config, root string) (map[string]node, error) {
+func deploymentNodes(c config, root string) (map[string]node, map[string]source, error) {
 	c.imports = make(map[string]provenance)
-	if err := sourcesProject(c, root); err != nil {
-		return nil, err
+	sources, err := sourcesProject(c, root)
+	if err != nil {
+		return nil, nil, err
 	}
-	return validate(c, root)
+	nodes, err := validate(c, root)
+	return nodes, sources, err
+}
+
+// archive는 Vault 잠금을 놓기 전에 읽은 지문이다. 이후 다른 상태가 저장해도 배포 기록이 섞이지 않는다.
+type vaultCommit struct {
+	written bool
+	archive string
 }
 
 /*
 편집본의 변경 여부를 확인하고 왕복 검증된 암호문을 먼저 저장한다.
 저장 전후 편집본이 달라졌다면 원본을 삭제하지 않는다.
 */
-func lockCommit(c config, stage string, before, after []byte) (written bool, resultErr error) {
+func lockCommit(c config, stage string, before, after []byte) (commit vaultCommit, resultErr error) {
 	lock, err := vaultOperationLock(c)
 	if err != nil {
-		return written, err
+		return commit, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	if err = vaultSettle(c, false); err != nil {
-		return written, err
+		return commit, err
 	}
 	baseline, err := checkWorkspaceBase(c)
 	if err != nil {
-		return written, err
+		return commit, err
 	}
 	current, err := pack(c.workspace)
 	if err != nil {
-		return written, err
+		return commit, err
 	}
 	if !bytes.Equal(before, current) {
-		return written, errors.New("workspace changed; retry after closing editor")
+		return commit, errors.New("workspace changed; retry after closing editor")
 	}
 	changed, err := archiveChanged(c, filepath.Join(stage, "previous"), after)
 	if err != nil {
-		return written, err
+		return commit, err
 	}
 	if changed {
 		err = seal(c, after, baseline)
-		written = vaultReplaced(err)
+		commit.written = vaultReplaced(err)
 	} else {
 		err = verifyArchiveFingerprint(c, baseline)
 	}
 	if err != nil {
-		return written, err
+		return commit, err
 	}
 	current, err = pack(c.workspace)
 	if err != nil {
-		return written, err
+		return commit, err
 	}
 	if !bytes.Equal(before, current) {
-		return written, errors.New("workspace changed during commit; original retained")
+		return commit, errors.New("workspace changed during commit; original retained")
 	}
-	return written, workspaceClose(c)
+	if commit.archive, err = currentArchiveFingerprint(c); err != nil {
+		return commit, err
+	}
+	return commit, workspaceClose(c)
 }
 
 /*
@@ -456,7 +471,7 @@ func (a Application) editWorkspace(target string, apply bool) error {
 		return errors.New("non-interactive edit requires kind/id")
 	}
 	return withInitializedState(func(c config) error {
-		c.native = a.nativeAdapters()
+		c.native, c.version = a.nativeAdapters(), a.version
 		return editTarget(c, target, apply)
 	})
 }
@@ -477,7 +492,7 @@ func (a Application) runReconcile(req ReconcileRequest) error {
 		cmd = "plan"
 	}
 	return withInitializedState(func(c config) error {
-		c.native = a.nativeAdapters()
+		c.native, c.version = a.nativeAdapters(), a.version
 		return reconcileWithOptions(c, cmd, false, req, true)
 	})
 }

@@ -21,8 +21,8 @@ func deploy(c config, d deployment) error {
 	d.settings = nativeResults(native)
 	if err := errors.Join(linkErr, nativeErr); err != nil {
 		d.settingsBlocked = true
-		d.phases = &deploymentProgress{Vault: "NOT_RUN", Runtime: "NOT_RUN", ProviderLinks: "NOT_RUN",
-			Failed: "preflight"}
+		d.phases = &deploymentProgress{Vault: "NOT_RUN", Runtime: "NOT_RUN", DeploymentRecord: "NOT_RUN",
+			ProviderLinks: "NOT_RUN", Failed: "preflight"}
 		deferPlannedSettings(&d, "preflight blocked")
 		if !d.plan {
 			d.changed, drift, d.providersChanged, changes = false, false, false, changeSet{}
@@ -36,11 +36,13 @@ func deploy(c config, d deployment) error {
 }
 
 type deploymentProgress struct {
-	Vault         string                `json:"vault"`
-	Runtime       string                `json:"runtime"`
-	ProviderLinks string                `json:"provider_links"`
-	Failed        string                `json:"failed_stage,omitempty"`
-	Links         *providerLinkProgress `json:"link_targets,omitempty"`
+	Vault   string `json:"vault"`
+	Runtime string `json:"runtime"`
+	// 활성화한 입력의 기록이다. 실패해도 Provider 단계는 계속한다.
+	DeploymentRecord string                `json:"deployment_record"`
+	ProviderLinks    string                `json:"provider_links"`
+	Failed           string                `json:"failed_stage,omitempty"`
+	Links            *providerLinkProgress `json:"link_targets,omitempty"`
 }
 
 /*
@@ -48,15 +50,16 @@ type deploymentProgress struct {
 Runtime 링크가 바뀌었거나 Provider 링크가 일부 쓰였으면 재시도 때 그 결과를 재사용한다.
 */
 func applyDeployment(c config, d deployment, candidate deploymentCandidate, native []nativePlan) error {
-	progress := deploymentProgress{Vault: "NOT_RUN", Runtime: "NOT_RUN", ProviderLinks: "NOT_RUN"}
+	progress := deploymentProgress{Vault: "NOT_RUN", Runtime: "NOT_RUN", DeploymentRecord: "NOT_RUN",
+		ProviderLinks: "NOT_RUN"}
 	d.providersChanged = false
 	if err := privateDir(c.runtime); err != nil {
 		d.changed = false
 		progress.Failed = "runtime preparation"
 		return deploymentSettingsDeferred(d, false, changeSet{}, progress, err)
 	}
-	var err error
-	d.changed, err = commitDeployment(c, d)
+	commit, err := commitDeployment(c, d)
+	d.changed = commit.written
 	if err != nil {
 		progress.Vault, progress.Failed = "INCOMPLETE", "vault"
 		return deploymentSettingsDeferred(d, false, changeSet{}, progress, err)
@@ -73,23 +76,32 @@ func applyDeployment(c config, d deployment, candidate deploymentCandidate, nati
 		failure := fmt.Errorf("vault phase completed; runtime activation or cleanup incomplete: %w", err)
 		return deploymentSettingsDeferred(d, changed, changes, progress, errors.Join(failure, readErr))
 	}
-	progress.Runtime = "COMPLETED"
+	progress.Runtime, progress.DeploymentRecord = "COMPLETED", "COMPLETED"
+	recordErr := deploymentRecordSave(c, deploymentRecord{Version: c.version, Archive: commit.archive,
+		Content: hashBytes(d.plain), Sources: d.sources})
+	if recordErr != nil {
+		progress.DeploymentRecord = "INCOMPLETE"
+		recordErr = fmt.Errorf("runtime is active but its deployment record was not saved; "+
+			"run harness apply to add it: %s", PublicError(recordErr))
+	}
 	links, err := providerReconcileObserved(c, candidate.links.targets)
 	d.providersChanged = links.Changed
 	if err != nil {
 		progress.ProviderLinks, progress.Links, progress.Failed = "INCOMPLETE", &links, "provider links"
 		failure := fmt.Errorf("runtime committed; %w", err)
-		return deploymentSettingsDeferred(d, drift, changes, progress, failure)
+		return deploymentSettingsDeferred(d, drift, changes, progress, errors.Join(recordErr, failure))
 	}
 	err = applyNativeSettings(c, native)
 	d.settings = nativeResults(native)
-	if err != nil {
-		progress.ProviderLinks, progress.Failed = "COMPLETED", "provider settings"
-		d.phases = &progress
-		return errors.Join(deploymentReport(d, drift, changes), fmt.Errorf(
-			"vault, runtime and provider link phases completed; provider settings incomplete: %w", err))
+	progress.ProviderLinks = "COMPLETED"
+	switch {
+	case err != nil:
+		progress.Failed, d.phases = "provider settings", &progress
+		err = fmt.Errorf("vault, runtime and provider link phases completed; provider settings incomplete: %w", err)
+	case recordErr != nil:
+		progress.Failed, d.phases = "deployment record", &progress
 	}
-	return deploymentReport(d, drift, changes)
+	return errors.Join(deploymentReport(d, drift, changes), recordErr, err)
 }
 
 func activateDeployment(c config, candidate deploymentCandidate) error {
@@ -117,18 +129,23 @@ func deferPlannedSettings(d *deployment, reason string) {
 
 // apply는 열린 편집본도 명시적으로 저장하고 배포한다.
 // Runtime 후보 검증 후에만 암호문을 교체한다.
-func commitDeployment(c config, d deployment) (written bool, resultErr error) {
+func commitDeployment(c config, d deployment) (commit vaultCommit, resultErr error) {
 	if d.editing {
 		return lockCommit(c, d.stage, d.before, d.plain)
 	}
 	if !d.changed {
-		return false, nil
+		return vaultCommit{archive: d.archiveBase}, nil
 	}
 	lock, err := vaultOperationLock(c)
 	if err != nil {
-		return false, err
+		return commit, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
 	err = seal(c, d.plain, d.archiveBase)
-	return vaultReplaced(err), err
+	commit.written = vaultReplaced(err)
+	if err != nil {
+		return commit, err
+	}
+	commit.archive, err = currentArchiveFingerprint(c)
+	return commit, err
 }

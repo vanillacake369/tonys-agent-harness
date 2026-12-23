@@ -336,7 +336,8 @@ func TestSourceSelectionRepinReviewsSelectedTree(t *testing.T) {
 	}
 	root := filepath.Join(f.c.state, "repinned")
 	must(t, os.MkdirAll(filepath.Join(root, "skill"), 0700))
-	must(t, sourcesProject(f.c, root))
+	_, err = sourcesProject(f.c, root)
+	must(t, err)
 	ids := projectedIDs(projectedProvenance(t, root))
 	if !slices.Equal(ids, []string{"skl-post-beta-fixture", "skl-pre-alpha-fixture"}) {
 		t.Fatalf("repinned selection projected %v", ids)

@@ -239,26 +239,11 @@ func sourceFetch(c config, s source, target string) (resultErr error) {
 	}
 	defer cleanupPath(&resultErr, tmp)
 	var gitDir = filepath.Join(tmp, "repo")
-	if _, err = sourceGit("init", "--bare", gitDir); err != nil {
+	if err = sourceRepository(s, gitDir); err != nil {
 		return err
-	}
-	if _, err = sourceGit("-C", gitDir, "fetch", "--no-tags", "--depth=1", "--", s.URL, s.Revision); err != nil {
-		return err
-	}
-	var out, verifyErr = sourceGit("-C", gitDir, "rev-parse", "FETCH_HEAD^{commit}")
-	if verifyErr != nil || strings.TrimSpace(string(out)) != s.Revision {
-		return errors.New("source revision mismatch")
-	}
-	var args = []string{"-C", gitDir, "archive", "--format=tar", s.Revision, "--"}
-	var data, archiveErr = sourceGit(append(args, s.archivePaths()...)...)
-	if archiveErr != nil {
-		return errors.New("cannot archive selected source path at reviewed revision; check source path and revision")
 	}
 	var extracted = filepath.Join(tmp, "tree")
-	if err = os.Mkdir(extracted, 0700); err != nil {
-		return err
-	}
-	if err = unpackGitArchive(data, extracted, s.Revision); err != nil {
+	if err = sourceExtract(s, gitDir, extracted, s.archivePaths()); err != nil {
 		return err
 	}
 	var selected = filepath.Join(extracted, s.Path)
@@ -266,6 +251,32 @@ func sourceFetch(c config, s source, target string) (resultErr error) {
 		return err
 	}
 	return copyTree(selected, target)
+}
+
+func sourceRepository(s source, gitDir string) error {
+	if _, err := sourceGit("init", "--bare", gitDir); err != nil {
+		return err
+	}
+	if _, err := sourceGit("-C", gitDir, "fetch", "--no-tags", "--depth=1", "--", s.URL, s.Revision); err != nil {
+		return err
+	}
+	out, err := sourceGit("-C", gitDir, "rev-parse", "FETCH_HEAD^{commit}")
+	if err != nil || strings.TrimSpace(string(out)) != s.Revision {
+		return errors.New("source revision mismatch")
+	}
+	return nil
+}
+
+func sourceExtract(s source, gitDir, target string, paths []string) error {
+	args := []string{"-C", gitDir, "archive", "--format=tar", s.Revision, "--"}
+	data, err := sourceGit(append(args, paths...)...)
+	if err != nil {
+		return errors.New("cannot archive selected source path at reviewed revision; check source path and revision")
+	}
+	if err = os.Mkdir(target, 0700); err != nil {
+		return err
+	}
+	return unpackGitArchive(data, target, s.Revision)
 }
 
 // 컬렉션의 각 항목을 별도 Skill로 검증하며 임의 스크립트는 실행하지 않는다.
@@ -306,21 +317,23 @@ func sourceValidateSkill(c config, root string) error {
 	return contractCheck(c, "skill-validate.sh", root)
 }
 
-// Source는 사용자 원본과 분리된 검증 후보에만 투영한다.
-func sourcesProject(c config, root string) error {
+// Source는 사용자 원본과 분리된 검증 후보에만 투영한다. 실제로 사용한 선택 정보를 배포 기록에 전달한다.
+func sourcesProject(c config, root string) (map[string]source, error) {
 	var sources, err = sourcesRead(c)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	used := map[string]source{}
 	for name, s := range sources {
 		if s.Revision == "" {
 			continue
 		}
 		if err = sourceProject(c, root, name, s); err != nil {
-			return fmt.Errorf("source %s projection failed: %s", name, PublicError(err))
+			return nil, fmt.Errorf("source %s projection failed: %s", name, PublicError(err))
 		}
+		used[name] = s
 	}
-	return nil
+	return used, nil
 }
 
 func sourceProject(c config, root, name string, s source) (resultErr error) {
@@ -368,7 +381,7 @@ func sourceProject(c config, root, name string, s source) (resultErr error) {
 	return nil
 }
 
-func (s source) importTarget(root, sourceName, original string) (string, error) {
+func (s source) importID(sourceName, original string) (string, error) {
 	// 미지정 phase는 기존 Runtime의 호출 이름을 보존한다.
 	id := original
 	if phase, configured := s.Phases[original]; configured {
@@ -379,6 +392,14 @@ func (s source) importTarget(root, sourceName, original string) (string, error) 
 	}
 	if !idValid(id) {
 		return "", fmt.Errorf("invalid imported skill ID: %s", id)
+	}
+	return id, nil
+}
+
+func (s source) importTarget(root, sourceName, original string) (string, error) {
+	id, err := s.importID(sourceName, original)
+	if err != nil {
+		return "", err
 	}
 	target := filepath.Join(root, "skill", id)
 	if exists(target) {
@@ -435,10 +456,16 @@ func pinSource(c config, args []string) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	var s, ok = sources[args[0]]
+	before, ok := sources[args[0]]
 	if !ok {
 		return errors.New("unknown source")
 	}
+	history, lock, err := sourceHistoryOpen(c)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, lock.Close()) }()
+	s := before
 	s.Revision = args[1]
 	tmp, err := os.MkdirTemp(c.state, "stage-pin-")
 	if err != nil {
@@ -481,17 +508,11 @@ func pinSource(c config, args []string) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	return atomicWriteChecked(registry.path, append(b, '\n'), checkRegistry)
+	return history.replace(sourceReplacement{name: args[0], before: before, after: s, registry: registry,
+		data: append(b, '\n'), check: checkRegistry})
 }
 
 func UpdateSource(name, revision string) error {
-	if revision == "" {
-		c, err := loadConfig()
-		if err != nil {
-			return err
-		}
-		return sourceCandidates(c, name)
-	}
 	if !idValid(name) || !revisionPattern.MatchString(revision) {
 		return errors.New("source name and full reviewed SHA required")
 	}
@@ -511,42 +532,6 @@ func ReadSources() ([]SourceStatus, error) {
 		return nil, err
 	}
 	return sourceStatusRows(c)
-}
-
-/*
-후보 조회는 원격 HEAD만 표시한다. 검토한 SHA의 명시적 입력 없이는 pin을 변경하지 않는다.
-*/
-func sourceCandidates(c config, name string) error {
-	if name == "" {
-		var rows, err = sourceStatusRows(c)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			fmt.Printf("%s pinned=%t revision=%s\n", row.Name, row.Pinned, row.Revision)
-		}
-		fmt.Println("Next: harness source check NAME")
-		return nil
-	}
-	sources, err := sourcesRead(c)
-	if err != nil {
-		return err
-	}
-	s, ok := sources[name]
-	if !ok {
-		return errors.New("unknown source")
-	}
-	out, err := sourceGit("ls-remote", "--exit-code", s.URL, "HEAD")
-	if err != nil {
-		return fmt.Errorf("source %s remote check failed: %s; verify Git credentials and repository access",
-			name, PublicError(err))
-	}
-	fields := strings.Fields(string(out))
-	if len(fields) != 2 {
-		return errors.New("invalid remote HEAD")
-	}
-	fmt.Printf("Candidate (unreviewed): %s\nReview before: harness source pin %s %s\n", fields[0], name, fields[0])
-	return nil
 }
 
 // Cache는 원본이 아니며 검토한 동일 SHA와 digest가 모두 일치할 때만 사용한다.

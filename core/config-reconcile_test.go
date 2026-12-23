@@ -231,7 +231,7 @@ func TestDeploymentCandidateRunsOneFullValidation(t *testing.T) {
 
 	// 구조 검사와 배포 검증을 순서대로 실행한다.
 	must(t, validateStructure(c.workspace))
-	_, err := deploymentNodes(c, c.workspace)
+	_, _, err := deploymentNodes(c, c.workspace)
 
 	// 전체 검증은 정확히 한 번 실행된다.
 	must(t, err)

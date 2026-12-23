@@ -74,7 +74,7 @@ harness apply --dry-run
 이력은 같은 기기에만 있으니 분실에 대비한 백업은 따로 필요합니다.
 
 - `HARNESS_STATE`가 `~/.local/share/tonys-agent-harness`이거나 그 상위 디렉터리이면 이력을 둘 수 없어
-  `edit`와 `apply`가 중단됩니다. 상태 디렉터리를 다른 곳으로 지정하세요.
+  `edit`, `apply`, `source pin`이 중단됩니다. 상태 디렉터리를 다른 곳으로 지정하세요.
   `~/.local/share/tonys-agent-harness`의 경로에 심볼릭 링크가 있어도 중단됩니다.
 - 이력 기록이 손상되면 오류에 표시된 디렉터리를 다른 곳으로 옮겨 보존한 뒤 다시 실행하세요.
   다음 저장부터 현재 Vault를 첫 버전으로 새 이력을 시작합니다.
@@ -83,14 +83,31 @@ harness apply --dry-run
 - `UNVERIFIED`는 교체할 때 현재 키로 읽지 못한 파일이며 `vault restore`로 복원할 수 없습니다.
   암호문은 이력의 `objects`에 남으므로, 해당 키가 있으면 파일을 직접 꺼내 복구할 수 있습니다.
 
-외부 Source 등록 파일의 변경 이력은 아직 보관하지 않습니다.
-`.harness-sources.json` 또는 구 경로인 `source/registry-sources.json`은 변경 전에 별도로 백업하세요.
+외부 Source는 원격 변경을 확인하고 검토한 커밋만 고정합니다.
 
-`harness source status`는 로컬에 고정한 커밋을 표시합니다.
-`harness source check NAME`은 해당 저장소의 원격 HEAD를 조회합니다.
-두 SHA가 다르면 가져올 경로의 차이를 먼저 검토하세요.
-검토한 커밋은 `harness source pin NAME FULL_SHA`로 고정합니다.
-이 명령은 등록 파일을 즉시 변경하며, 다음 `apply`에서 고정된 커밋을 배포합니다.
+```bash
+harness source status --verbose
+harness source check --all
+harness source diff NAME FULL_SHA
+harness source pin NAME FULL_SHA
+harness apply --dry-run
+harness apply
+```
+
+- `source status --verbose`는 네트워크 없이 고정한 커밋, 배포된 커밋, 배포 대기 여부를 비교합니다.
+  확인할 수 없는 값은 `UNKNOWN`으로 표시합니다.
+- `source check --all`은 모든 저장소의 원격 HEAD를 조회합니다. 하나라도 실패하면 종료 코드 `1`을 반환하지만
+  성공한 결과는 함께 표시합니다. 원격 SHA가 다르다고 해서 업그레이드가 안전하다는 뜻은 아닙니다.
+- `source diff`는 선택한 스킬의 파일 차이만 보여 주고 pin은 바꾸지 않습니다. 외부 스크립트도 실행하지 않습니다.
+- `source pin`은 등록 파일을 즉시 변경하며, 다음 `apply`에서 고정된 커밋을 배포합니다.
+- `source history NAME`은 과거 pin과 실제 배포에 사용한 선택 규칙을 보여 줍니다.
+  배포 기록을 읽지 못하면 pin 이력만 경고와 함께 표시하며 종료 코드는 `0`입니다.
+  이전 구성으로 돌아가려면 `--verbose`가 출력한 항목을 등록 파일에 다시 넣고 `apply --dry-run`으로 확인하세요.
+
+pin 이력은 체크아웃별로 `~/.local/share/tonys-agent-harness/source-history`에, 배포 기록은 상태 디렉터리의
+`deployments`에 사용자 전용 권한의 평문으로 저장합니다. **등록을 해제하거나 삭제한 비공개 저장소의 URL도 계속 남습니다.**
+URL은 `source history --verbose`에서만 표시합니다. 이력을 다른 사람과 공유하지 마세요.
+
 자세한 내용은 [현재 동작과 알려진 문제](specs/harness-lifecycle/requirements.md)와
 [이력 관리 및 갱신 설계안](specs/harness-lifecycle/design.md)을 참고하세요.
 

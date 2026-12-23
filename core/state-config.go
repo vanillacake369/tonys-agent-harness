@@ -79,9 +79,9 @@ func checkWorkspaceBase(c config) (string, error) {
 }
 
 type config struct {
-	repo, state, data, workspace, runtime, archive, key, validatorDir string
-	imports                                                           map[string]provenance
-	native                                                            map[string]NativeAdapter
+	repo, state, data, workspace, runtime, archive, key, validatorDir, version string
+	imports                                                                    map[string]provenance
+	native                                                                     map[string]NativeAdapter
 }
 
 // 체크아웃과 평문 저장 경계를 분리하고 사용자 전용 디렉터리를 확보한다.
@@ -252,18 +252,27 @@ func PublicError(err error) string {
 // 서로 다른 체크아웃이나 Vault가 하나의 편집 공간을 공유하지 않도록 한다.
 func bindState(c config) error {
 	path := filepath.Join(c.state, "binding")
-	expected := c.archive + "\n" + c.repo + "\n"
-	if !exists(path) {
-		if exists(c.workspace) || exists(c.runtime) {
-			return errors.New("unbound existing state; use a fresh state directory")
-		}
-		return atomicWrite(path, []byte(expected))
+	if exists(path) {
+		return stateBindingCheck(c)
 	}
-	data, err := readRegular(path)
+	if exists(c.workspace) || exists(c.runtime) {
+		return errors.New("unbound existing state; use a fresh state directory")
+	}
+	return atomicWrite(path, []byte(stateBinding(c)))
+}
+
+func stateBinding(c config) string { return c.archive + "\n" + c.repo + "\n" }
+
+// 조회 명령도 다른 체크아웃의 배포를 현재 체크아웃의 것으로 표시하지 않도록 확인한다. 상태는 만들지 않는다.
+func stateBindingCheck(c config) error {
+	data, err := readRegular(filepath.Join(c.state, "binding"))
+	if os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if string(data) != expected {
+	if string(data) != stateBinding(c) {
 		return errors.New("state bound to another repository or vault; set HARNESS_STATE")
 	}
 	return nil

@@ -45,8 +45,8 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 		fmt.Fprintln(output)
 		fmt.Fprintf(output, "providers_changed=%t\n", d.providersChanged)
 		if d.phases != nil {
-			fmt.Fprintf(output, "vault=%s runtime=%s provider_links=%s failed_stage=%q\n",
-				d.phases.Vault, d.phases.Runtime, d.phases.ProviderLinks, d.phases.Failed)
+			fmt.Fprintf(output, "vault=%s runtime=%s deployment_record=%s provider_links=%s failed_stage=%q\n",
+				d.phases.Vault, d.phases.Runtime, d.phases.DeploymentRecord, d.phases.ProviderLinks, d.phases.Failed)
 		}
 		for _, item := range changes.Details {
 			fmt.Fprintf(output, "%s %s\n", item.Action, item.ID)

@@ -12,7 +12,7 @@ import (
 
 func main() {
 	syscall.Umask(0077)
-	application := core.NewApplication(provider.NativeAdapters()...)
+	application := core.NewApplication(provider.NativeAdapters()...).WithVersion(cli.Version())
 	commands := []*cobra.Command{
 		cli.SourceCommand(application), cli.ProviderCommand(application), cli.SkillCommand(application),
 		cli.VaultCommand(application),

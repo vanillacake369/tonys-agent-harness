@@ -11,6 +11,7 @@ cli/command-setup.go
 cli/command-source.go
 cli/command-source_test.go
 cli/command-vault.go
+cli/output-source.go
 cli/output-status.go
 cli/version-build.go
 cli/version.txt
@@ -25,6 +26,8 @@ core/dag-validate.sh
 core/dag-validate_test.sh
 core/deployment-apply.go
 core/deployment-plan.go
+core/deployment-record.go
+core/deployment-record_test.go
 core/deployment-report.go
 core/deployment-report_test.go
 core/environment-public.txt
@@ -57,6 +60,11 @@ core/skill-author.go
 core/skill-author_test.go
 core/skill-validate.sh
 core/skill-validate_test.sh
+core/source-diff.go
+core/source-diff_test.go
+core/source-history.go
+core/source-history_test.go
+core/source-inspect.go
 core/source-reconcile.go
 core/source-reconcile_test.go
 core/source-selection_test.go

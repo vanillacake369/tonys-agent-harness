@@ -3,7 +3,10 @@ package core
 import "io"
 
 // Application은 CLI 조립 경계에 노출되는 상태 없는 유스케이스 파사드다.
-type Application struct{ registry *nativeRegistry }
+type Application struct {
+	registry *nativeRegistry
+	version  string
+}
 
 type nativeRegistry struct{ byName map[string]NativeAdapter }
 
@@ -16,6 +19,12 @@ func NewApplication(adapters ...NativeAdapter) Application {
 		byName[adapter.Name()] = adapter
 	}
 	return Application{registry: &nativeRegistry{byName: byName}}
+}
+
+// 버전은 배포 기록에만 쓰인다. 배포 여부를 판단하는 입력이 아니다.
+func (a Application) WithVersion(version string) Application {
+	a.version = version
+	return a
 }
 
 func (a Application) nativeAdapters() map[string]NativeAdapter {
@@ -43,9 +52,17 @@ func (Application) ReadProviders(name string) ([]ProviderStatus, error) { return
 func (Application) ReadProviderInventory(name string) (ProviderInventoryReport, error) {
 	return ReadProviderInventory(name)
 }
-func (Application) ProviderNames() ([]string, error)         { return ProviderNames() }
-func (Application) UpdateSource(name, revision string) error { return UpdateSource(name, revision) }
-func (Application) ReadSources() ([]SourceStatus, error)     { return ReadSources() }
+func (Application) ProviderNames() ([]string, error)                    { return ProviderNames() }
+func (Application) UpdateSource(name, revision string) error            { return UpdateSource(name, revision) }
+func (Application) ReadSources() ([]SourceStatus, error)                { return ReadSources() }
+func (Application) ReadSourceDetails() (SourceDetailReport, error)      { return ReadSourceDetails() }
+func (Application) CheckSources(name string) (SourceCheckReport, error) { return CheckSources(name) }
+func (Application) DiffSource(name, revision string) (SourceDiffReport, error) {
+	return DiffSource(name, revision)
+}
+func (Application) ReadSourceHistory(name string, verbose bool) (SourceHistoryReport, error) {
+	return ReadSourceHistory(name, verbose)
+}
 func (Application) PruneSourceCache(plan bool) (SourceCachePruneResult, error) {
 	return PruneSourceCache(plan)
 }

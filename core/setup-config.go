@@ -94,7 +94,7 @@ func (a Application) ConfigureSetup(req SetupRequest) error {
 		return SetupRepository()
 	}
 	return withState(false, func(c config) error {
-		c.native = a.nativeAdapters()
+		c.native, c.version = a.nativeAdapters(), a.version
 		details, err := readSetupDetails(c, req.ClaudeProject)
 		if err != nil {
 			return err
