@@ -2,13 +2,11 @@ package core
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -59,10 +57,10 @@ type vaultHistory struct {
 	records []vaultRecord
 }
 
-func (r vaultRecord) valid() bool {
+func (r vaultRecord) valid(id string) bool {
 	fingerprint := func(s string) bool { return s == vaultAbsent || sourceCacheNamePattern.MatchString(s) }
-	return r.SchemaVersion == 1 && vaultRecordIDPattern.MatchString(r.ID) && r.Kind != "" && r.Result != "" &&
-		fingerprint(r.Candidate) && (r.Previous == "" || fingerprint(r.Previous))
+	return r.SchemaVersion == 1 && r.ID == id && vaultRecordIDPattern.MatchString(id) &&
+		r.Kind != "" && r.Result != "" && fingerprint(r.Candidate) && (r.Previous == "" || fingerprint(r.Previous))
 }
 
 func (h vaultHistory) last() (vaultRecord, bool) {
@@ -94,24 +92,11 @@ func (h vaultHistory) find(id string) (vaultRecord, error) {
 func (h vaultHistory) object(fingerprint string) string {
 	return filepath.Join(h.dir, "objects", fingerprint)
 }
-func (h vaultHistory) recordPath(id string) string {
-	return filepath.Join(h.dir, "records", id+".json")
-}
 
 func vaultStateID(c config) string { return hashBytes([]byte(c.state))[:16] }
 
-/*
-이력은 체크아웃과 상태 디렉터리 밖에 두어 Git, Nix, 상태 정리의 대상이 되지 않게 한다.
-루트를 정하지 않은 호출은 실제 사용자 디렉터리로 대체하지 않고 거부한다.
-*/
 func vaultHistoryDir(c config, archive string) (string, error) {
-	if c.data == "" {
-		return "", errors.New("history directory is not configured")
-	}
-	if inside(c.repo, c.data) || inside(c.state, c.data) || inside("/nix/store", c.data) {
-		return "", errors.New("history directory must be outside the checkout, state directory and Nix store")
-	}
-	return filepath.Join(c.data, "vault-history", hashBytes([]byte(archive))[:16]), nil
+	return dataHistoryDir(c, "vault-history", archive)
 }
 
 /*
@@ -145,7 +130,7 @@ func vaultDataCheck(path string) error {
 	return nil
 }
 
-// 조회는 디렉터리를 만들지 않는다. 읽을 수 없는 기록을 건너뛰면 현재 버전을 잘못 판정하므로 중단한다.
+// 조회는 디렉터리를 만들지 않는다.
 func vaultHistoryRead(c config) (vaultHistory, error) { return vaultHistoryReadFor(c, c.archive) }
 
 func vaultHistoryReadFor(c config, archive string) (vaultHistory, error) {
@@ -163,28 +148,10 @@ func vaultHistoryReadFor(c config, archive string) (vaultHistory, error) {
 	if err = vaultHistoryCheck(dir); err != nil {
 		return history, err
 	}
-	entries, err := os.ReadDir(filepath.Join(dir, "records"))
-	if os.IsNotExist(err) {
-		return history, nil
-	}
-	if err != nil {
-		return history, err
-	}
-	for _, entry := range entries {
-		// 원자적 교체가 중단되면 이름이 다른 임시 파일이 남을 수 있다.
-		id, isRecord := strings.CutSuffix(entry.Name(), ".json")
-		if !isRecord {
-			continue
-		}
-		record, err := vaultRecordRead(history.recordPath(id), id)
-		if err != nil {
-			return history, fmt.Errorf("%s; to continue, move %s elsewhere to keep it and retry; "+
-				"a new history starts from the current Vault, "+
-				"and a missing Vault can be recovered from its objects", PublicError(err), dir)
-		}
-		history.records = append(history.records, record)
-	}
-	return history, nil
+	history.records, err = recordsRead[vaultRecord](filepath.Join(dir, "records"), fmt.Sprintf(
+		"to continue, move %s elsewhere to keep it and retry; a new history starts from the current Vault, "+
+			"and a missing Vault can be recovered from its objects", dir))
+	return history, err
 }
 
 func vaultHistoryDirs(dir string) []string {
@@ -198,18 +165,6 @@ func vaultHistoryCheck(dir string) error {
 		}
 	}
 	return nil
-}
-
-func vaultRecordRead(path, id string) (vaultRecord, error) {
-	var record vaultRecord
-	data, err := readRegular(path)
-	if err != nil {
-		return record, err
-	}
-	if err = json.Unmarshal(data, &record); err != nil || !record.valid() || record.ID != id {
-		return record, fmt.Errorf("invalid or unsupported Vault history record %s", id)
-	}
-	return record, nil
 }
 
 func (h vaultHistory) prepare(c config) error {
@@ -254,16 +209,16 @@ func (h *vaultHistory) add(c config, record vaultRecord) (vaultRecord, error) {
 	if err := h.prepare(c); err != nil {
 		return record, err
 	}
-	number := 0
 	if last, ok := h.last(); ok {
 		record.Parent = last.ID
-		if _, err := fmt.Sscanf(last.ID, "v%06d", &number); err != nil {
-			return record, err
-		}
 	}
-	record.SchemaVersion, record.ID = 1, fmt.Sprintf("v%06d", number+1)
+	id, err := recordNextID("v", record.Parent)
+	if err != nil {
+		return record, err
+	}
+	record.SchemaVersion, record.ID = 1, id
 	record.State, record.Time = vaultStateID(c), time.Now().UTC().Format(time.RFC3339)
-	if !record.valid() {
+	if !record.valid(id) {
 		return record, errors.New("invalid Vault history record")
 	}
 	h.records = append(h.records, record)
@@ -271,11 +226,7 @@ func (h *vaultHistory) add(c config, record vaultRecord) (vaultRecord, error) {
 }
 
 func (h vaultHistory) write(record vaultRecord) error {
-	data, err := json.Marshal(record)
-	if err != nil {
-		return err
-	}
-	return atomicWrite(h.recordPath(record.ID), append(data, '\n'))
+	return recordWrite(filepath.Join(h.dir, "records"), record.ID, record)
 }
 
 func (h *vaultHistory) close(result string) error {

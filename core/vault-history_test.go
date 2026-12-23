@@ -443,7 +443,7 @@ func TestVaultDamagedRecordExplainsExit(t *testing.T) {
 	f := newVaultFixture(t)
 	f.save(t, "First")
 	h := f.history(t)
-	put(t, h.recordPath("v000001"), "")
+	put(t, filepath.Join(h.dir, "records/v000001.json"), "")
 	for _, command := range []string{"plan", "sync", "unlock"} {
 		if err := reconcile(f.c, command); err == nil || !strings.Contains(err.Error(), "move "+h.dir) {
 			t.Fatalf("%s: %v", command, err)

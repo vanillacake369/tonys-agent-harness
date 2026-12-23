@@ -35,6 +35,7 @@ core/git-evidence.json
 core/git-evidence.schema.json
 core/graph-render.go
 core/graph-render_test.go
+core/history-record.go
 core/metadata-validate.py
 core/provider-approval.go
 core/provider-inventory.go
