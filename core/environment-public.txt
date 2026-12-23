@@ -67,6 +67,8 @@ core/source-history_test.go
 core/source-inspect.go
 core/source-reconcile.go
 core/source-reconcile_test.go
+core/source-reference.go
+core/source-reference_test.go
 core/source-selection_test.go
 core/state-config.go
 core/state-config_test.go

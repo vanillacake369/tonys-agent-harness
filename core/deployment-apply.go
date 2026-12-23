@@ -15,7 +15,7 @@ func deploy(c config, d deployment) error {
 		return linkErr
 	}
 	drift, changes, links := candidate.drift, candidate.changes, candidate.links
-	d.providersChanged = links.changed
+	d.providersChanged, d.references = links.changed, candidate.references
 	d.providerChecks, d.providerTargets = links.checks, links.targets
 	native, nativeErr := planNativeSettings(c, d.skipProviders, d.deferMCPConflicts, d.claudeProject)
 	d.settings = nativeResults(native)

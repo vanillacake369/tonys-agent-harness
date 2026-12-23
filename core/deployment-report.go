@@ -51,6 +51,7 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 		for _, item := range changes.Details {
 			fmt.Fprintf(output, "%s %s\n", item.Action, item.ID)
 		}
+		writeReferenceReport(output, d.references)
 		writeProviderReport(output, d)
 		return nil
 	}
@@ -63,6 +64,9 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 		"schema_version": 1, "plan": d.plan, "source_changed": d.changed, "runtime_changed": drift,
 		"added": changes.Added, "removed": changes.Removed, "modified": changes.Modified,
 		"details": details, "providers_changed": d.providersChanged, "outcome": outcome,
+	}
+	if d.references != nil {
+		report["reference_check"] = d.references
 	}
 	if len(d.providerChecks) != 0 {
 		report["provider_checks"] = providerReportRows(d)
@@ -77,6 +81,17 @@ func deploymentReportTo(d deployment, drift bool, changes changeSet, output io.W
 		report["phase_results"] = d.phases
 	}
 	return json.NewEncoder(output).Encode(report)
+}
+
+func writeReferenceReport(output io.Writer, check *ReferenceCheck) {
+	if check == nil {
+		return
+	}
+	for _, r := range check.Broken {
+		fmt.Fprintf(output, "WARNING: %s/%s references %s, which is not available after deployment\n",
+			r.Skill, r.File, r.Target)
+	}
+	fmt.Fprintf(output, "reference_check skills=%d broken=%d (%s)\n", check.Skills, len(check.Broken), check.Scope)
 }
 
 func writeProviderReport(output io.Writer, d deployment) {

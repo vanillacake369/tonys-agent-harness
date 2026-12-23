@@ -108,6 +108,10 @@ pin 이력은 체크아웃별로 `~/.local/share/tonys-agent-harness/source-hist
 `deployments`에 사용자 전용 권한의 평문으로 저장합니다. **등록을 해제하거나 삭제한 비공개 저장소의 URL도 계속 남습니다.**
 URL은 `source history --verbose`에서만 표시합니다. 이력을 다른 사람과 공유하지 마세요.
 
+`apply`는 외부 스킬이 상대경로로 가리키는 형제 스킬이 배포 후에도 그 위치에 있는지 확인합니다.
+끊긴 참조는 스킬, 파일, 경로와 함께 경고하지만 배포를 막거나 파일을 고치지 않습니다.
+변수로 조합한 경로는 확인하지 못합니다.
+
 자세한 내용은 [현재 동작과 알려진 문제](specs/harness-lifecycle/requirements.md)와
 [이력 관리 및 갱신 설계안](specs/harness-lifecycle/design.md)을 참고하세요.
 

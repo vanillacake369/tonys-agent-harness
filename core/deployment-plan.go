@@ -6,6 +6,7 @@ type deployment struct {
 	stage, root, archiveBase                    string
 	nodes                                       map[string]node
 	sources                                     map[string]source
+	references                                  *ReferenceCheck
 	plain, before                               []byte
 	changed, plan, editing, jsonOutput, verbose bool
 	providersChanged, settingsBlocked           bool
@@ -19,11 +20,12 @@ type deployment struct {
 }
 
 type deploymentCandidate struct {
-	target  string
-	live    string
-	drift   bool
-	changes changeSet
-	links   providerPlan
+	references *ReferenceCheck
+	target     string
+	live       string
+	drift      bool
+	changes    changeSet
+	links      providerPlan
 }
 
 /*
@@ -47,6 +49,10 @@ func prepareDeployment(c config, d deployment) (deploymentCandidate, error) {
 	if err = runtimeBuild(c, d.root, target, d.nodes); err != nil {
 		return candidate, err
 	}
+	references, err := referenceScan(target, d.nodes)
+	if err != nil {
+		return candidate, err
+	}
 	desired, err := digest(target)
 	if err != nil {
 		return candidate, err
@@ -63,7 +69,7 @@ func prepareDeployment(c config, d deployment) (deploymentCandidate, error) {
 		return candidate, err
 	}
 	candidate = deploymentCandidate{target: target, live: live,
-		drift: desired != actual || staleActivation != "", changes: changes}
+		drift: desired != actual || staleActivation != "", changes: changes, references: references}
 	options := providerPlanOptions{preview: d.plan, skip: d.skipProviders, nodes: d.nodes}
 	candidate.links, err = providerPreflight(c, target, options)
 	return candidate, err
